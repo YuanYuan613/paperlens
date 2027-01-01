@@ -23,7 +23,7 @@ from .schema import (
 )
 from .sections import ParsedPaper, find_snippet, parse_document
 
-ANALYZER_VERSION = "0.3.2"
+ANALYZER_VERSION = "0.4.0"
 
 STRONG_CLAIM_RE = re.compile(
     r"\b(proves?|guarantees?|eliminates?|solves? (?:the|all)|optimal solution|universally|always outperforms|first to solve|definitive proof)\b",
@@ -73,6 +73,7 @@ class AnalysisResult:
     confidence: float
     source_layer: str
     analyzed_at: str
+    trace: dict[str, Any] | None = None
 
 
 def _pick_scope_text(doc: ParsedPaper, scope: str) -> str:
@@ -88,10 +89,15 @@ def _pick_scope_text(doc: ParsedPaper, scope: str) -> str:
 
 
 def _score_rules(
-    doc: ParsedPaper, rules: tuple[Rule, ...], *, max_tags: int = 4
-) -> tuple[list[tuple[str, float, str | None]], dict[str, int]]:
+    doc: ParsedPaper,
+    rules: tuple[Rule, ...],
+    *,
+    max_tags: int = 4,
+    collect_trace: bool = False,
+) -> tuple[list[tuple[str, float, str | None]], dict[str, int], list[dict[str, Any]]]:
     scored: list[tuple[str, float, str | None]] = []
     hit_counts: dict[str, int] = {}
+    traces: list[dict[str, Any]] = []
     for rule in rules:
         text = _pick_scope_text(doc, rule.scope)
         if not text:
@@ -105,29 +111,85 @@ def _score_rules(
         snippet = find_snippet(text, rule.pattern)
         scored.append((rule.label, score, snippet))
         hit_counts[rule.label] = count
+        if collect_trace:
+            traces.append(
+                {
+                    "label": rule.label,
+                    "scope": rule.scope,
+                    "pattern": rule.pattern,
+                    "weight": rule.weight,
+                    "hits": count,
+                    "score": round(score, 3),
+                    "first_match": matches[0].group(0)[:120],
+                    "snippet": snippet,
+                }
+            )
     scored.sort(key=lambda x: -x[1])
-    return scored[:max_tags], hit_counts
+    if collect_trace:
+        traces.sort(key=lambda x: -float(x["score"]))
+    return scored[:max_tags], hit_counts, traces[:max_tags]
+
+
+NEGATION_PREFIX_RE = re.compile(
+    r"(?:lack(?:s|ing)?\s+of|without|no|absence\s+of|not\s+(?:validated|calibrated|tested)\s+(?:against|with|by)|"
+    r"future\s+(?:work|studies)\s+(?:should|will|could)\s+(?:include|conduct|collect))\s+(?:[\w-]+\s+){0,4}$",
+    re.I,
+)
+
+
+def _is_negated_match(text: str, start: int) -> bool:
+    """Return True if a matched span is immediately preceded by an explicit negation/absence phrase."""
+    prefix = text[max(0, start - 90) : start]
+    return bool(NEGATION_PREFIX_RE.search(prefix))
 
 
 def _detect_validation(
     doc: ParsedPaper, profile: DomainProfile, method_primary: str
-) -> tuple[int, str, str, str | None]:
+) -> tuple[int, str, str, str | None, dict[str, Any]]:
     # Survey / Review / Taxonomy papers are secondary synthesis works (L0 on empirical validation)
     # unless they explicitly run a primary empirical study/experiment.
     is_review = any(k in method_primary.lower() for k in ("survey", "review", "taxonomy", "meta-analysis"))
     if is_review and not re.search(r"\b(we conducted (?:a |an )?(?:experiment|survey|field|drill)|our (?:empirical|experimental) study)\b", doc.own_method_text, re.I):
-        return 0, profile.default_validation_label, f"[{doc.scope}] secondary review/survey synthesis (L0)", None
+        return (
+            0,
+            profile.default_validation_label,
+            f"[{doc.scope}] secondary review/survey synthesis (L0)",
+            None,
+            {"tier": 0, "reason": "secondary_review_guard", "scope": "method", "pattern": None, "snippet": None},
+        )
 
     for tier_rule in profile.validation_ladder:
         text = _pick_scope_text(doc, tier_rule.scope)
         if not text:
             continue
-        m = re.search(tier_rule.pattern, text, re.I | re.S)
-        if m:
-            snippet = find_snippet(text, tier_rule.pattern)
+        for m in re.finditer(tier_rule.pattern, text, re.I | re.S):
+            if _is_negated_match(text, m.start()):
+                continue
+            start = max(0, m.start() - 100)
+            end = min(len(text), m.end() + 140)
+            snippet = re.sub(r"\s+", " ", text[start:end]).strip()
             ev = f"[{doc.scope}] matched tier {tier_rule.tier}: {snippet or m.group(0)[:120]}"
-            return tier_rule.tier, tier_rule.label, ev, snippet
-    return 0, profile.default_validation_label, f"[{doc.scope}] no explicit empirical/validation tier signal detected", None
+            return (
+                tier_rule.tier,
+                tier_rule.label,
+                ev,
+                snippet,
+                {
+                    "tier": tier_rule.tier,
+                    "label": tier_rule.label,
+                    "scope": tier_rule.scope,
+                    "pattern": tier_rule.pattern,
+                    "matched_text": m.group(0)[:120],
+                    "snippet": snippet,
+                },
+            )
+    return (
+        0,
+        profile.default_validation_label,
+        f"[{doc.scope}] no explicit empirical/validation tier signal detected",
+        None,
+        {"tier": 0, "reason": "default_fallback", "scope": doc.scope, "pattern": None, "snippet": None},
+    )
 
 
 def _detect_open_science(doc: ParsedPaper) -> tuple[str, int, list[str], str | None]:
@@ -162,8 +224,13 @@ def analyze_paper(
     data_root: Path,
     *,
     profile_override: str | None = None,
+    explain: bool = False,
 ) -> AnalysisResult:
-    """Analyze a single paper with section-aware parsing and domain-specific rules."""
+    """Analyze a single paper with section-aware parsing and domain-specific rules.
+
+    When ``explain=True``, attaches a detailed ``trace`` dictionary recording every matched
+    regex rule, section scope, hit count, snippet, and confidence breakdown.
+    """
     raw_text, scope = load_paper_text(row, data_root)
     doc = parse_document(row["title"] or "", row["abstract"] or "", raw_text, scope)
 
@@ -171,6 +238,7 @@ def analyze_paper(
         if profile_override not in PROFILES:
             raise ValueError(f"Unknown profile '{profile_override}'. Available: {sorted(PROFILES)}")
         profile = PROFILES[profile_override]
+        routing_reason = f"explicit_override:{profile_override}"
     else:
         profile = route_profile(
             row["domain_tag"],
@@ -179,10 +247,11 @@ def analyze_paper(
             row["title"],
             row["abstract"],
         )
+        routing_reason = f"auto_routed:{profile.profile_id}"
 
     snippets: dict[str, str] = {}
 
-    methods_scored, _ = _score_rules(doc, profile.method_rules, max_tags=4)
+    methods_scored, _, methods_trace = _score_rules(doc, profile.method_rules, max_tags=4, collect_trace=explain)
     if methods_scored:
         method_primary = methods_scored[0][0]
         method_tags = [m[0] for m in methods_scored]
@@ -192,22 +261,22 @@ def analyze_paper(
         method_primary = profile.default_method
         method_tags = [profile.default_method]
 
-    val_tier, val_label, val_ev, val_snip = _detect_validation(doc, profile, method_primary)
+    val_tier, val_label, val_ev, val_snip, val_trace = _detect_validation(doc, profile, method_primary)
     if val_snip:
         snippets["validation"] = val_snip
 
-    outcomes_scored, _ = _score_rules(doc, profile.outcome_rules, max_tags=3)
+    outcomes_scored, _, outcomes_trace = _score_rules(doc, profile.outcome_rules, max_tags=3, collect_trace=explain)
     primary_outcome = " + ".join(x[0] for x in outcomes_scored[:2]) if outcomes_scored else profile.default_outcome
     if outcomes_scored and outcomes_scored[0][2]:
         snippets["outcome"] = outcomes_scored[0][2]
 
-    theory_scored, _ = _score_rules(doc, profile.theory_rules, max_tags=2)
+    theory_scored, _, theory_trace = _score_rules(doc, profile.theory_rules, max_tags=2, collect_trace=explain)
     theoretical_lens = " + ".join(x[0] for x in theory_scored) if theory_scored else "Not Explicitly Anchored"
 
-    design_scored, _ = _score_rules(doc, profile.design_rules, max_tags=2)
+    design_scored, _, design_trace = _score_rules(doc, profile.design_rules, max_tags=2, collect_trace=explain)
     causal_or_design = " + ".join(x[0] for x in design_scored) if design_scored else "Descriptive / Unspecified"
 
-    rigor_scored, _ = _score_rules(doc, profile.rigor_rules, max_tags=2)
+    rigor_scored, _, rigor_trace = _score_rules(doc, profile.rigor_rules, max_tags=2, collect_trace=explain)
     sensitivity_rigor = " + ".join(x[0] for x in rigor_scored) if rigor_scored else (
         "Not Detected in Fulltext" if scope == "fulltext" else "Unobserved (Abstract/Metadata Only)"
     )
@@ -218,7 +287,7 @@ def analyze_paper(
 
     ethics_flag = 1 if ETHICS_IRB_RE.search(doc.body_no_refs) else 0
 
-    lim_scored, _ = _score_rules(doc, profile.limitation_rules, max_tags=6)
+    lim_scored, _, lim_trace = _score_rules(doc, profile.limitation_rules, max_tags=6, collect_trace=explain)
     limitations = [x[0] for x in lim_scored]
     if lim_scored and lim_scored[0][2]:
         snippets["limitations"] = lim_scored[0][2]
@@ -227,16 +296,14 @@ def analyze_paper(
 
     # Confidence reflects both evidence depth (fulltext vs abstract vs metadata) and rule hit coverage
     scope_base = {"fulltext": 0.72, "abstract": 0.45, "metadata": 0.22}[scope]
-    signal_bonus = 0.0
-    if methods_scored:
-        signal_bonus += 0.10
-    if val_tier > 0:
-        signal_bonus += 0.08
-    if outcomes_scored:
-        signal_bonus += 0.05
-    if limitations:
-        signal_bonus += 0.05
-    confidence = round(min(0.99, scope_base + signal_bonus), 3)
+    conf_components = {
+        "scope_base": scope_base,
+        "method_hit_bonus": 0.10 if methods_scored else 0.0,
+        "validation_tier_bonus": 0.08 if val_tier > 0 else 0.0,
+        "outcome_hit_bonus": 0.05 if outcomes_scored else 0.0,
+        "limitation_hit_bonus": 0.05 if limitations else 0.0,
+    }
+    confidence = round(min(0.99, sum(conf_components.values())), 3)
 
     domain_metrics = {
         "fulltext_chars": int(row["fulltext_chars"] or 0),
@@ -246,6 +313,50 @@ def analyze_paper(
         "method_hit_count": len(methods_scored),
         "limitation_count": len(limitations),
     }
+
+    trace_obj: dict[str, Any] | None = None
+    if explain:
+        trace_obj = {
+            "paper_id": row["paper_id"],
+            "title": row["title"] or "",
+            "routing": {
+                "profile_id": profile.profile_id,
+                "display_name": profile.display_name,
+                "reason": routing_reason,
+                "domain_tag": row["domain_tag"],
+                "journal_group": row["journal_group"],
+                "journal": row["journal"],
+            },
+            "document_sections": {
+                "evidence_scope": scope,
+                "body_no_refs_chars": len(doc.body_no_refs),
+                "own_method_chars": len(doc.own_method_text),
+                "results_chars": len(doc.results_text),
+                "limitations_chars": len(doc.limitations_text),
+                "availability_chars": len(doc.availability_text),
+            },
+            "rules_matched": {
+                "methods": methods_trace,
+                "validation": val_trace,
+                "outcomes": outcomes_trace,
+                "theory": theory_trace,
+                "design": design_trace,
+                "rigor": rigor_trace,
+                "limitations": lim_trace,
+                "open_science": {
+                    "tier": os_tier,
+                    "code_repo_detected": code_flag,
+                    "code_urls": code_urls,
+                    "snippet": os_snip,
+                },
+                "ethics_irb_detected": ethics_flag,
+                "claim_calibration": claim_cal,
+            },
+            "confidence_breakdown": {
+                **conf_components,
+                "final_confidence": confidence,
+            },
+        }
 
     return AnalysisResult(
         paper_id=row["paper_id"],
@@ -272,7 +383,123 @@ def analyze_paper(
         confidence=confidence,
         source_layer="auto",
         analyzed_at=now_iso(),
+        trace=trace_obj,
     )
+
+
+def derive_default_dimensions(res: AnalysisResult) -> list[tuple[str, str, float, float, str]]:
+    """Derive 6 standardized multi-dimensional quality/rigor scores (0..5) from an AnalysisResult.
+
+    Dimensions stored in ``paper_dimensions`` (framework_id='paperlens_6d') enable cross-domain
+    radar-chart visualization while letting users upsert custom frameworks (e.g., 12D rubrics).
+    """
+    val_score = round(min(5.0, float(res.validation_tier) * 1.25), 2)
+    open_score = (
+        5.0 if res.code_repo_detected else (
+            3.0 if "Supplement" in res.open_science_tier else (
+                2.0 if "Upon Request" in res.open_science_tier else (1.0 if res.evidence_scope == "fulltext" else 0.5)
+            )
+        )
+    )
+    rigor_score = (
+        4.5 if "+" in res.sensitivity_rigor else (
+            3.5 if not res.sensitivity_rigor.startswith(("Not Detected", "Unobserved")) else 1.0
+        )
+    )
+    theory_score = (
+        4.5 if "+" in res.theoretical_lens else (
+            3.5 if res.theoretical_lens != "Not Explicitly Anchored" else 1.2
+        )
+    )
+    design_score = (
+        4.5 if "+" in res.causal_or_design else (
+            3.5 if res.causal_or_design != "Descriptive / Unspecified" else 1.5
+        )
+    )
+    cal_map = {
+        "Cautious / Conditional": 4.5,
+        "Mixed (Strong Claim with Qualifiers)": 3.5,
+        "Moderate / Applied": 3.0,
+        "Strong / Prescriptive": 2.0,
+    }
+    trans_score = round(min(5.0, cal_map.get(res.claim_calibration, 3.0) + min(1.0, len(res.limitations) * 0.35)), 2)
+
+    return [
+        ("empirical_validation", "Empirical Validation", val_score, 5.0, f"Validation tier L{res.validation_tier}"),
+        ("open_reproducibility", "Open Science & Code", open_score, 5.0, res.open_science_tier),
+        ("methodological_rigor", "Sensitivity & Rigor", rigor_score, 5.0, res.sensitivity_rigor),
+        ("theoretical_anchoring", "Theoretical Anchoring", theory_score, 5.0, res.theoretical_lens),
+        ("causal_study_design", "Study / Causal Design", design_score, 5.0, res.causal_or_design),
+        ("transparency_calibration", "Transparency & Calibration", trans_score, 5.0, f"{res.claim_calibration}; {len(res.limitations)} limitations"),
+    ]
+
+
+def explain_paper(
+    conn: sqlite3.Connection,
+    db_path: Path,
+    paper_id: str,
+    *,
+    profile_override: str | None = None,
+) -> dict[str, Any]:
+    """Run explainable provenance trace for a single paper_id (exact match or substring)."""
+    row = conn.execute("SELECT * FROM papers WHERE paper_id = ?", (paper_id,)).fetchone()
+    if row is None:
+        row = conn.execute(
+            "SELECT * FROM papers WHERE paper_id LIKE ? OR lower(doi) = lower(?) LIMIT 1",
+            (f"%{paper_id}%", paper_id),
+        ).fetchone()
+    if row is None:
+        raise ValueError(f"Paper not found in database: {paper_id}")
+    data_root = infer_data_root(db_path)
+    res = analyze_paper(row, data_root, profile_override=profile_override, explain=True)
+    return res.trace or {}
+
+
+def render_explain_markdown(trace: dict[str, Any]) -> str:
+    """Format a paper provenance trace dictionary as human-readable Markdown."""
+    rt = trace.get("routing", {})
+    sec = trace.get("document_sections", {})
+    rm = trace.get("rules_matched", {})
+    cb = trace.get("confidence_breakdown", {})
+
+    lines = [
+        f"# PaperLens Rule Provenance Trace (`--explain`)",
+        "",
+        f"- **Paper ID**: `{trace.get('paper_id')}`",
+        f"- **Title**: {trace.get('title')}",
+        f"- **Profile**: `{rt.get('profile_id')}` ({rt.get('display_name')}) · reason: `{rt.get('reason')}`",
+        f"- **Evidence Scope**: `{sec.get('evidence_scope')}` (body: {sec.get('body_no_refs_chars', 0):,} chars | methods: {sec.get('own_method_chars', 0):,} | results: {sec.get('results_chars', 0):,} | limitations: {sec.get('limitations_chars', 0):,})",
+        f"- **Confidence**: **{cb.get('final_confidence', 0)}** = base({cb.get('scope_base', 0)}) + method({cb.get('method_hit_bonus', 0)}) + validation({cb.get('validation_tier_bonus', 0)}) + outcome({cb.get('outcome_hit_bonus', 0)}) + limitations({cb.get('limitation_hit_bonus', 0)})",
+        "",
+        "## Matched Rules by Dimension",
+        "",
+    ]
+    for group in ("methods", "outcomes", "theory", "design", "rigor", "limitations"):
+        hits = rm.get(group) or []
+        lines.append(f"### {group.title()}")
+        if not hits:
+            lines.append("- *(no rules matched — fallback applied)*")
+        else:
+            for h in hits:
+                lines.append(
+                    f"- **{h['label']}** (scope=`{h['scope']}`, hits={h['hits']}, score={h['score']})  \n"
+                    f"  - Pattern: `{h['pattern'][:120]}`  \n"
+                    f"  - Snippet: {h.get('snippet') or h.get('first_match') or '—'}"
+                )
+        lines.append("")
+
+    val = rm.get("validation") or {}
+    lines += [
+        "### Validation Ladder",
+        f"- **Tier L{val.get('tier', 0)}** ({val.get('label', val.get('reason', 'fallback'))}) · scope=`{val.get('scope')}`",
+        f"  - Pattern: `{str(val.get('pattern') or 'none')[:140]}`",
+        f"  - Snippet: {val.get('snippet') or val.get('matched_text') or '—'}",
+        "",
+        "### Open Science, Ethics & Claim Calibration",
+        f"- **Open Science**: {(rm.get('open_science') or {}).get('tier')} | Code URLs: {(rm.get('open_science') or {}).get('code_urls') or []}",
+        f"- **Ethics/IRB Detected**: `{rm.get('ethics_irb_detected')}` | **Claim Calibration**: `{rm.get('claim_calibration')}`",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def run_batch_analysis(
@@ -309,6 +536,7 @@ def run_batch_analysis(
     profiles_counter: dict[str, int] = {}
     scope_counter: dict[str, int] = {"fulltext": 0, "abstract": 0, "metadata": 0}
     records_to_write: list[tuple[Any, ...]] = []
+    dims_to_write: list[tuple[Any, ...]] = []
 
     for row in rows:
         res = analyze_paper(row, data_root, profile_override=profile_override)
@@ -361,6 +589,10 @@ def run_batch_analysis(
                 res.analyzed_at,
             )
         )
+        for dim_key, dim_label, sc, max_sc, rat in derive_default_dimensions(res):
+            dims_to_write.append(
+                (res.paper_id, "paperlens_6d", dim_key, dim_label, sc, max_sc, rat, source_layer, res.analyzed_at)
+            )
 
     # Remove stale profile rows when a paper's routed profile changes (keeps 1 canonical row per paper unless explicitly running a multi-profile override)
     if not profile_override and records_to_write:
@@ -381,6 +613,23 @@ def run_batch_analysis(
            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         records_to_write,
     )
+
+    # Populate paperlens_6d multi-dimension scores non-destructively (preserving manual_override / custom frameworks)
+    if dims_to_write:
+        conn.executemany(
+            """INSERT INTO paper_dimensions (
+                   paper_id, framework_id, dim_key, dim_label, score, max_score, rationale, source_layer, updated_at
+               ) VALUES (?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(paper_id, framework_id, dim_key) DO UPDATE SET
+                   dim_label = excluded.dim_label,
+                   score = excluded.score,
+                   max_score = excluded.max_score,
+                   rationale = excluded.rationale,
+                   source_layer = excluded.source_layer,
+                   updated_at = excluded.updated_at
+               WHERE paper_dimensions.source_layer != 'manual'""",
+            dims_to_write,
+        )
 
     if rebuild_fts:
         rebuild_fts_index(conn)

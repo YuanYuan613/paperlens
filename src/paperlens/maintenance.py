@@ -45,6 +45,8 @@ def run_doctor(conn: sqlite3.Connection, db_path: Path) -> dict[str, Any]:
 
     has_v2 = has_table(conn, "paper_analyses")
     v2_count = conn.execute("SELECT COUNT(DISTINCT paper_id) FROM paper_analyses").fetchone()[0] if has_v2 else 0
+    has_dims = has_table(conn, "paper_dimensions")
+    dims_papers = conn.execute("SELECT COUNT(DISTINCT paper_id) FROM paper_dimensions").fetchone()[0] if has_dims else 0
     has_fts = has_table(conn, "papers_fts")
     fts_count = conn.execute("SELECT COUNT(*) FROM papers_fts").fetchone()[0] if has_fts else 0
     has_legacy = has_table(conn, "distillations")
@@ -69,6 +71,7 @@ def run_doctor(conn: sqlite3.Connection, db_path: Path) -> dict[str, Any]:
         "duplicate_exact_titles": dup_titles,
         "legacy_distillations_rows": legacy_count,
         "v2_paper_analyses_papers": v2_count,
+        "paper_dimensions_papers": dims_papers,
         "fts5_indexed_rows": fts_count,
         "private_local_research_rows": private_count,
     }

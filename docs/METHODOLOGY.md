@@ -1,16 +1,17 @@
 # PaperLens Scientific Methodology & Statistical Specification
 
-This document formalizes the analytical architecture, statistical estimators, and evaluation protocol implemented in **PaperLens v0.3.2**, following reproducible research software standards.
+This document formalizes the analytical architecture, statistical estimators, and evaluation protocol implemented in **PaperLens v0.4.0**, following reproducible research software standards.
 
 ---
 
 ## 1. Non-Destructive Multi-Layer Provenance Model
 
-PaperLens enforces strict separation between raw bibliographic records, automated v2 analyses, legacy/external annotations, and human expert judgments:
+PaperLens enforces strict separation between raw bibliographic records, automated v2 analyses, generic multi-dimension scores, legacy/external annotations, and human expert judgments:
 
 ```text
 papers (immutable bibliographic records)
   ├── paper_analyses      (PaperLens automated multi-domain layer, versioned)
+  ├── paper_dimensions    (generic multi-dimension scoring table, e.g., paperlens_6d or custom 12D; manual > auto)
   ├── manual_overrides    (human expert adjudications; precedence: manual > auto)
   ├── distillations       (optional legacy table — never modified by PaperLens)
   └── papers_fts          (SQLite FTS5 Porter-stemmed virtual search index)
@@ -53,8 +54,16 @@ For any empirical venue baseline proportion $\hat{p} = k/n$ (e.g., open-code rat
 
 $$\text{CI}_{95\%} = \frac{\hat{p} + \frac{z^2}{2n} \pm z\sqrt{\frac{\hat{p}(1-\hat{p})}{n} + \frac{z^2}{4n^2}}}{1 + \frac{z^2}{n}}, \quad z = 1.96$$
 
-### 4.2 Temporal Shift Significance (Two-Proportion $z$-Test)
-Emerging vs. declining methodologies between `2019–2022` ($k_1/n_1$) and `2023–2026` ($k_2/n_2$) are tested via a two-sided pooled $z$-test with exact complementary error function $p = \operatorname{erfc}(|z|/\sqrt{2})$. When $n_1 < 30$, $n_2 < 30$, or any expected cell frequency $< 5$, the estimator explicitly sets `small_sample_warning = True`.
+### 4.2 Temporal Shift Significance (Two-Proportion $z$-Test & Fisher's Exact Test)
+Emerging vs. declining methodologies between `2019–2022` ($k_1/n_1$) and `2023–2026` ($k_2/n_2$) are evaluated using **both**:
+1. A two-sided pooled $z$-test with exact complementary error function $p = \operatorname{erfc}(|z|/\sqrt{2})$;
+2. An exact two-sided **Fisher's exact test** (`fisher_exact_2x2`) implemented via numerically stable log-factorials ($\ln\Gamma(n+1)$), summing all hypergeometric probabilities $P(X) \le P(\text{observed})$ matching standard R / SciPy two-sided conventions.
+
+When $n_1 < 30$, $n_2 < 30$, or any expected cell frequency $< 5$, `two_proportion_z_test()` sets `small_sample_warning = True` and `recommended_test = "fisher_exact"`.
+
+### 4.3 Multi-Dimension Scoring (`paper_dimensions`) & Rule Provenance (`--explain`)
+- **Standardized 6D Rigor Vector (`paperlens_6d`)**: Every analyzed paper automatically receives 0–5 scores across 6 dimensions (`empirical_validation`, `open_reproducibility`, `methodological_rigor`, `theoretical_anchoring`, `causal_study_design`, `transparency_calibration`) in `paper_dimensions`, rendered as an inline SVG radar chart in `paperlens dashboard`. Custom frameworks (e.g., 12D rubrics) can be written via `paperlens score-dimension`, with `source_layer='manual'` always preserved across automated re-runs.
+- **Negation-Guarded Validation & `--explain` Trace**: Validation tier matching ignores explicitly negated mentions (e.g., *"lack of field evacuation drill validation"*), and `paperlens explain` (or `paperlens analyze --explain <paper_id>`) outputs the exact matched regex patterns, section scopes, hit counts, text snippets, and additive confidence breakdown.
 
 ### 4.3 Bibliometric & Diversity Indicators
 - **h-index & g-index**: Computed per domain profile and per journal venue.

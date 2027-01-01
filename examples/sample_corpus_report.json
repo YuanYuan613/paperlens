@@ -1,5 +1,5 @@
 {
-  "generated_at": "2027-01-01T13:29:07Z",
+  "generated_at": "2027-01-01T13:37:04Z",
   "source_table": "paper_analyses",
   "filters": {
     "profile": null,
@@ -21,9 +21,9 @@
     },
     "h_index": 97,
     "g_index": 150,
-    "method_entropy_shannon_h": 3.322,
-    "method_evenness_pielou_j": 0.95,
-    "method_diversity_shannon": 0.95,
+    "method_entropy_shannon_h": 3.295,
+    "method_evenness_pielou_j": 0.943,
+    "method_diversity_shannon": 0.943,
     "avg_confidence": 0.603,
     "validation_tier_dist": {
       "0": 80,
@@ -50,17 +50,17 @@
     },
     "top_methods": {
       "Empirical / Econometric / Statistical Modeling": 15,
+      "Survey / Taxonomy / Position Paper": 11,
       "Normative / Conceptual Ethical Analysis": 9,
-      "Survey / Taxonomy / Position Paper": 8,
+      "Computational / AI Methodology": 9,
       "Field Drill / Observational Study": 8,
-      "Computational / AI Methodology": 8,
       "Empirical / Modeling Study": 7
     },
     "top_outcomes": {
-      "Benchmark / System Performance": 19,
+      "Benchmark / System Performance": 20,
       "System / Environmental / Spatial Outcome": 18,
-      "Estimation / Convergence / Optimality": 17,
       "Safety Performance / Risk Profile": 16,
+      "Estimation / Convergence / Optimality": 13,
       "Task Accuracy / Reasoning / Pass@k": 6
     },
     "claim_calibration": {
@@ -76,130 +76,64 @@
   },
   "by_profile": {
     "ai_cs_systems": {
-      "n_total": 30,
+      "n_total": 34,
       "n_fulltext": 0,
       "fulltext_pct": 0.0,
       "year_min": 2019,
       "year_max": 2026,
-      "avg_citations": 1335.4,
+      "avg_citations": 1354.4,
       "citation_quantiles": {
-        "median": 153.5,
-        "q25": 83.25,
-        "q75": 508.25,
-        "iqr": 425.0,
-        "mean": 1335.37
+        "median": 193.0,
+        "q25": 85.0,
+        "q75": 850.25,
+        "iqr": 765.25,
+        "mean": 1354.41
       },
-      "h_index": 28,
-      "g_index": 30,
-      "method_entropy_shannon_h": 1.639,
-      "method_evenness_pielou_j": 0.915,
-      "method_diversity_shannon": 0.915,
+      "h_index": 32,
+      "g_index": 34,
+      "method_entropy_shannon_h": 1.593,
+      "method_evenness_pielou_j": 0.889,
+      "method_diversity_shannon": 0.889,
       "avg_confidence": 0.572,
       "validation_tier_dist": {
-        "0": 20,
+        "0": 24,
         "2": 3,
         "3": 7
       },
-      "validation_le2_pct": 76.7,
+      "validation_le2_pct": 79.4,
       "validation_le2_ci": {
-        "pct": 76.7,
-        "lo": 59.1,
-        "hi": 88.2,
-        "k": 23,
-        "n": 30
+        "pct": 79.4,
+        "lo": 63.2,
+        "hi": 89.7,
+        "k": 27,
+        "n": 34
       },
-      "validation_ge3_pct": 23.3,
+      "validation_ge3_pct": 20.6,
       "validation_ge3_ci": {
-        "pct": 23.3,
-        "lo": 11.8,
-        "hi": 40.9,
+        "pct": 20.6,
+        "lo": 10.3,
+        "hi": 36.8,
         "k": 7,
-        "n": 30
+        "n": 34
       },
       "top_methods": {
-        "Survey / Taxonomy / Position Paper": 8,
-        "Computational / AI Methodology": 8,
+        "Survey / Taxonomy / Position Paper": 11,
+        "Computational / AI Methodology": 9,
         "Foundation Model / LLM Reasoning & Alignment": 6,
         "Multi-Agent / Planning / RL System": 4,
         "Deep Learning / Multimodal / Robotics": 3,
         "Systems / Architecture / Data Engineering": 1
       },
       "top_outcomes": {
-        "Benchmark / System Performance": 19,
+        "Benchmark / System Performance": 20,
         "Task Accuracy / Reasoning / Pass@k": 6,
         "Coordination / Planning / Sample Efficiency": 2,
-        "Latency / Throughput / Compute Efficiency": 1,
-        "Task Accuracy / Reasoning / Pass@k + Latency / Throughput / Compute Efficiency": 1
+        "Safety / Alignment / Robustness / Hallucination": 2,
+        "Latency / Throughput / Compute Efficiency": 1
       },
       "claim_calibration": {
-        "Moderate / Applied": 26,
-        "Cautious / Conditional": 4
-      },
-      "fulltext_open_science": {},
-      "fulltext_code_repo_pct": null,
-      "fulltext_code_repo_ci": null,
-      "fulltext_top_limitations": {}
-    },
-    "math_stat_numerical": {
-      "n_total": 30,
-      "n_fulltext": 0,
-      "fulltext_pct": 0.0,
-      "year_min": 2018,
-      "year_max": 2026,
-      "avg_citations": 1088.9,
-      "citation_quantiles": {
-        "median": 606.5,
-        "q25": 424.0,
-        "q75": 1115.25,
-        "iqr": 691.25,
-        "mean": 1088.93
-      },
-      "h_index": 28,
-      "g_index": 30,
-      "method_entropy_shannon_h": 1.987,
-      "method_evenness_pielou_j": 0.956,
-      "method_diversity_shannon": 0.956,
-      "avg_confidence": 0.602,
-      "validation_tier_dist": {
-        "0": 18,
-        "2": 11,
-        "3": 1
-      },
-      "validation_le2_pct": 96.7,
-      "validation_le2_ci": {
-        "pct": 96.7,
-        "lo": 83.3,
-        "hi": 99.4,
-        "k": 29,
-        "n": 30
-      },
-      "validation_ge3_pct": 3.3,
-      "validation_ge3_ci": {
-        "pct": 3.3,
-        "lo": 0.6,
-        "hi": 16.7,
-        "k": 1,
-        "n": 30
-      },
-      "top_methods": {
-        "Mathematical / Statistical Formulation": 5,
-        "Review / Tutorial / Monograph": 5,
-        "Causal Inference / Econometrics / Statistical Learning": 5,
-        "Bayesian / MCMC / Probabilistic Inference": 5,
-        "Control Theory / Stability / Multi-Agent Control": 4,
-        "SciML / PINNs / Surrogate & Reduced-Order Modeling": 3
-      },
-      "top_outcomes": {
-        "Estimation / Convergence / Optimality": 17,
-        "Convergence Rate / Error Bound / Stability": 5,
-        "Statistical Estimation / Coverage / Power": 4,
-        "Control Tracking / Safety Invariance / Consensus": 2,
-        "Optimality Gap / Objective / Runtime": 2
-      },
-      "claim_calibration": {
-        "Moderate / Applied": 19,
-        "Cautious / Conditional": 6,
-        "Strong / Prescriptive": 5
+        "Moderate / Applied": 29,
+        "Cautious / Conditional": 5
       },
       "fulltext_open_science": {},
       "fulltext_code_repo_pct": null,
@@ -401,6 +335,72 @@
       "claim_calibration": {
         "Moderate / Applied": 24,
         "Cautious / Conditional": 6
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "math_stat_numerical": {
+      "n_total": 26,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2018,
+      "year_max": 2026,
+      "avg_citations": 1026.1,
+      "citation_quantiles": {
+        "median": 559.0,
+        "q25": 400.25,
+        "q75": 1115.25,
+        "iqr": 715.0,
+        "mean": 1026.12
+      },
+      "h_index": 24,
+      "g_index": 26,
+      "method_entropy_shannon_h": 1.969,
+      "method_evenness_pielou_j": 0.947,
+      "method_diversity_shannon": 0.947,
+      "avg_confidence": 0.606,
+      "validation_tier_dist": {
+        "0": 14,
+        "2": 11,
+        "3": 1
+      },
+      "validation_le2_pct": 96.2,
+      "validation_le2_ci": {
+        "pct": 96.2,
+        "lo": 81.1,
+        "hi": 99.3,
+        "k": 25,
+        "n": 26
+      },
+      "validation_ge3_pct": 3.8,
+      "validation_ge3_ci": {
+        "pct": 3.8,
+        "lo": 0.7,
+        "hi": 18.9,
+        "k": 1,
+        "n": 26
+      },
+      "top_methods": {
+        "Mathematical / Statistical Formulation": 5,
+        "Causal Inference / Econometrics / Statistical Learning": 5,
+        "Bayesian / MCMC / Probabilistic Inference": 5,
+        "Control Theory / Stability / Multi-Agent Control": 3,
+        "SciML / PINNs / Surrogate & Reduced-Order Modeling": 3,
+        "Review / Tutorial / Monograph": 2
+      },
+      "top_outcomes": {
+        "Estimation / Convergence / Optimality": 13,
+        "Convergence Rate / Error Bound / Stability": 5,
+        "Statistical Estimation / Coverage / Power": 4,
+        "Control Tracking / Safety Invariance / Consensus": 2,
+        "Optimality Gap / Objective / Runtime": 2
+      },
+      "claim_calibration": {
+        "Moderate / Applied": 16,
+        "Cautious / Conditional": 5,
+        "Strong / Prescriptive": 5
       },
       "fulltext_open_science": {},
       "fulltext_code_repo_pct": null,
@@ -864,7 +864,7 @@
       "method_entropy_shannon_h": 0.562,
       "method_evenness_pielou_j": 0.811,
       "method_diversity_shannon": 0.811,
-      "avg_confidence": 0.595,
+      "avg_confidence": 0.608,
       "validation_tier_dist": {
         "0": 3,
         "3": 1
@@ -886,12 +886,13 @@
         "n": 4
       },
       "top_methods": {
-        "Review / Tutorial / Monograph": 3,
+        "Survey / Taxonomy / Position Paper": 3,
         "Deep Learning / Multimodal / Robotics": 1
       },
       "top_outcomes": {
-        "Estimation / Convergence / Optimality": 3,
-        "Benchmark / System Performance": 1
+        "Benchmark / System Performance": 2,
+        "Safety / Alignment / Robustness / Hallucination + Coordination / Planning / Sample Efficiency": 1,
+        "Safety / Alignment / Robustness / Hallucination": 1
       },
       "claim_calibration": {
         "Moderate / Applied": 3,
@@ -1356,12 +1357,26 @@
   ],
   "method_shifts": [
     {
+      "method": "Survey / Taxonomy / Position Paper",
+      "count_2019_2022": 2,
+      "count_2023_2026": 9,
+      "share_delta_pp": 8.36,
+      "z_stat": 1.894,
+      "p_value": 0.0583,
+      "fisher_p_value": 0.067,
+      "recommended_test": "two_proportion_z",
+      "small_sample_warning": false
+    },
+    {
       "method": "Empirical / Econometric / Statistical Modeling",
       "count_2019_2022": 6,
       "count_2023_2026": 9,
       "share_delta_pp": 2.3,
       "z_stat": 0.453,
-      "p_value": 0.6504
+      "p_value": 0.6504,
+      "fisher_p_value": 0.7865,
+      "recommended_test": "two_proportion_z",
+      "small_sample_warning": false
     }
   ],
   "method_co_occurrence": [
@@ -1416,15 +1431,15 @@
     },
     {
       "pair": [
-        "Control Theory / Stability / Multi-Agent Control",
-        "Review / Tutorial / Monograph"
+        "Foundation Model / LLM Reasoning & Alignment",
+        "Multi-Agent / Planning / RL System"
       ],
-      "count": 4
+      "count": 3
     },
     {
       "pair": [
-        "Foundation Model / LLM Reasoning & Alignment",
-        "Multi-Agent / Planning / RL System"
+        "Multi-Agent / Planning / RL System",
+        "Survey / Taxonomy / Position Paper"
       ],
       "count": 3
     },
@@ -1444,29 +1459,20 @@
     },
     {
       "pair": [
-        "Bayesian / MCMC / Probabilistic Inference",
-        "Causal Inference / Econometrics / Statistical Learning"
+        "Deep Learning / Multimodal / Robotics",
+        "Foundation Model / LLM Reasoning & Alignment"
       ],
-      "count": 3
+      "count": 2
     }
   ],
   "research_gaps": [
     {
       "profile_id": "ai_cs_systems",
       "display_name": "AI, Machine Learning, Multi-Agent & Computer Systems",
-      "n_total": 30,
+      "n_total": 34,
       "n_fulltext": 0,
       "fulltext_code_repo_pct": null,
-      "validation_ge3_pct": 23.3,
-      "top_limitation": "none"
-    },
-    {
-      "profile_id": "math_stat_numerical",
-      "display_name": "Statistics, Numerical Analysis, Optimization & Control",
-      "n_total": 30,
-      "n_fulltext": 0,
-      "fulltext_code_repo_pct": null,
-      "validation_ge3_pct": 3.3,
+      "validation_ge3_pct": 20.6,
       "top_limitation": "none"
     },
     {
@@ -1495,6 +1501,111 @@
       "fulltext_code_repo_pct": null,
       "validation_ge3_pct": 50.0,
       "top_limitation": "none"
+    },
+    {
+      "profile_id": "math_stat_numerical",
+      "display_name": "Statistics, Numerical Analysis, Optimization & Control",
+      "n_total": 26,
+      "n_fulltext": 0,
+      "fulltext_code_repo_pct": null,
+      "validation_ge3_pct": 3.8,
+      "top_limitation": "none"
     }
-  ]
+  ],
+  "dimensions": {
+    "paperlens_6d": {
+      "axes": [
+        {
+          "key": "empirical_validation",
+          "label": "Empirical Validation",
+          "mean": 1.6,
+          "max_score": 5.0,
+          "pct": 32.0,
+          "n": 150
+        },
+        {
+          "key": "open_reproducibility",
+          "label": "Open Science & Code",
+          "mean": 0.76,
+          "max_score": 5.0,
+          "pct": 15.2,
+          "n": 150
+        },
+        {
+          "key": "methodological_rigor",
+          "label": "Sensitivity & Rigor",
+          "mean": 1.29,
+          "max_score": 5.0,
+          "pct": 25.8,
+          "n": 150
+        },
+        {
+          "key": "theoretical_anchoring",
+          "label": "Theoretical Anchoring",
+          "mean": 1.64,
+          "max_score": 5.0,
+          "pct": 32.8,
+          "n": 150
+        },
+        {
+          "key": "causal_study_design",
+          "label": "Study / Causal Design",
+          "mean": 1.96,
+          "max_score": 5.0,
+          "pct": 39.2,
+          "n": 150
+        },
+        {
+          "key": "transparency_calibration",
+          "label": "Transparency & Calibration",
+          "mean": 3.42,
+          "max_score": 5.0,
+          "pct": 68.4,
+          "n": 150
+        }
+      ],
+      "by_profile": {
+        "ai_cs_systems": {
+          "empirical_validation": 0.99,
+          "open_reproducibility": 1.29,
+          "methodological_rigor": 1.22,
+          "theoretical_anchoring": 1.67,
+          "causal_study_design": 1.76,
+          "transparency_calibration": 3.25
+        },
+        "math_stat_numerical": {
+          "empirical_validation": 1.2,
+          "open_reproducibility": 0.87,
+          "methodological_rigor": 1.38,
+          "theoretical_anchoring": 1.73,
+          "causal_study_design": 2.23,
+          "transparency_calibration": 3.2
+        },
+        "safety_evacuation": {
+          "empirical_validation": 2.25,
+          "open_reproducibility": 0.5,
+          "methodological_rigor": 1.2,
+          "theoretical_anchoring": 1.62,
+          "causal_study_design": 1.77,
+          "transparency_calibration": 3.51
+        },
+        "philosophy_ethics": {
+          "empirical_validation": 1.5,
+          "open_reproducibility": 0.5,
+          "methodological_rigor": 1.42,
+          "theoretical_anchoring": 1.43,
+          "causal_study_design": 2.13,
+          "transparency_calibration": 3.73
+        },
+        "interdisciplinary_science": {
+          "empirical_validation": 2.08,
+          "open_reproducibility": 0.58,
+          "methodological_rigor": 1.25,
+          "theoretical_anchoring": 1.74,
+          "causal_study_design": 1.97,
+          "transparency_calibration": 3.41
+        }
+      }
+    }
+  }
 }

@@ -119,6 +119,23 @@ CREATE TABLE IF NOT EXISTS manual_overrides (
     PRIMARY KEY (paper_id, field_name)
 );
 
+-- Generic multi-dimension scoring table (supports arbitrary user rubrics, e.g., 6-12D evaluation frameworks)
+CREATE TABLE IF NOT EXISTS paper_dimensions (
+    paper_id TEXT NOT NULL REFERENCES papers(paper_id) ON DELETE CASCADE,
+    framework_id TEXT NOT NULL DEFAULT 'default',
+    dim_key TEXT NOT NULL,
+    dim_label TEXT,
+    score REAL NOT NULL,
+    max_score REAL NOT NULL DEFAULT 5.0,
+    rationale TEXT,
+    source_layer TEXT NOT NULL DEFAULT 'auto',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (paper_id, framework_id, dim_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_dimensions_fw ON paper_dimensions(framework_id);
+CREATE INDEX IF NOT EXISTS idx_dimensions_key ON paper_dimensions(dim_key);
+
 -- Metadata & audit log for analyzer runs
 CREATE TABLE IF NOT EXISTS analysis_runs (
     run_id TEXT PRIMARY KEY,

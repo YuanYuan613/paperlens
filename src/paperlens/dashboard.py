@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import html
 import json
+import math
 import sqlite3
 from collections import Counter
 from pathlib import Path
@@ -24,6 +25,15 @@ from typing import Any
 from .analytics import compute_corpus_analytics
 from .profiles import PROFILES
 from .schema import has_table
+
+DIM_ZH: dict[str, str] = {
+    "empirical_validation": "实证验证强度",
+    "open_reproducibility": "开源与可复现性",
+    "methodological_rigor": "敏感性与稳健性",
+    "theoretical_anchoring": "理论框架锚定",
+    "causal_study_design": "因果/研究设计",
+    "transparency_calibration": "透明度与局限披露",
+}
 
 PROFILE_ZH: dict[str, str] = {
     "safety_evacuation": "安全科学、人群疏散与医院运营",
@@ -56,6 +66,9 @@ I18N: dict[str, dict[str, str]] = {
         "legend_code": "Full-text with public code repo",
         "chart_tiers": "Validation Tier (L0–L4) Structure by Domain",
         "chart_methods": "Top Research Method Families",
+        "chart_radar": "Multi-Dimension Rigor Profile (paper_dimensions · 0–5)",
+        "radar_overall": "Corpus Mean",
+        "radar_sub": "Framework: {fw} · Standardized mean scores across {n} dimensions",
         "sec_venues": "Empirical Venue Baselines (Wilson 95% CI)",
         "th_venue": "Venue",
         "th_papers": "Papers",
@@ -107,6 +120,9 @@ I18N: dict[str, dict[str, str]] = {
         "legend_code": "含公开代码仓库（全文检出）",
         "chart_tiers": "各学科验证等级（L0–L4）结构占比",
         "chart_methods": "高频核心研究方法家族 Top 8",
+        "chart_radar": "多维科研质量与稳健性雷达图（paper_dimensions · 0–5 分）",
+        "radar_overall": "全库均值",
+        "radar_sub": "评估框架：{fw} · 覆盖 {n} 个标准化维度均值",
         "sec_venues": "重点顶刊实证方法学基线（附 Wilson 95% 置信区间）",
         "th_venue": "期刊 / 会议",
         "th_papers": "篇数",
@@ -305,6 +321,123 @@ def _svg_yearly_bars(yearly: list[dict[str, Any]], width: int = 560, height: int
     return "".join(parts)
 
 
+def _svg_radar_chart(
+    dim_data: dict[str, Any],
+    lang: str,
+    palette: dict[str, str],
+    width: int = 920,
+    height: int = 310,
+) -> tuple[str, str]:
+    """Render an inline SVG multi-dimension radar chart comparing corpus mean + top 3 domains."""
+    if not dim_data:
+        return "<p class='muted'>—</p>", ""
+    fw_id = "paperlens_6d" if "paperlens_6d" in dim_data else next(iter(dim_data))
+    fw = dim_data[fw_id]
+    axes = fw.get("axes") or []
+    if len(axes) < 3:
+        return "<p class='muted'>—</p>", ""
+
+    cx, cy = 275.0, 158.0
+    radius = 104.0
+    n_axes = len(axes)
+    angles = [-math.pi / 2 + 2.0 * math.pi * i / n_axes for i in range(n_axes)]
+
+    parts = [f"<svg viewBox='0 0 {width} {height}' width='100%' role='img'>"]
+
+    # Concentric grid polygons (20%, 40%, 60%, 80%, 100%) + radial ticks
+    for idx_lvl, level in enumerate((0.2, 0.4, 0.6, 0.8, 1.0), 1):
+        pts = " ".join(
+            f"{cx + radius * level * math.cos(a):.1f},{cy + radius * level * math.sin(a):.1f}"
+            for a in angles
+        )
+        parts.append(f"<polygon points='{pts}' fill='none' stroke='#e2e8f0' stroke-width='1.1'/>")
+        parts.append(
+            f"<text x='{cx + 5:.1f}' y='{cy - radius * level + 3:.1f}' font-size='9.5' fill='#94a3b8'>{idx_lvl}</text>"
+        )
+
+    # Axis spokes + clean non-overlapping labels
+    for ax, a in zip(axes, angles):
+        x2 = cx + radius * math.cos(a)
+        y2 = cy + radius * math.sin(a)
+        parts.append(f"<line x1='{cx:.1f}' y1='{cy:.1f}' x2='{x2:.1f}' y2='{y2:.1f}' stroke='#cbd5e1' stroke-width='1.1'/>")
+        lx = cx + (radius + 20) * math.cos(a)
+        ly = cy + (radius + 20) * math.sin(a)
+        anchor = "middle" if abs(math.cos(a)) < 0.25 else ("start" if math.cos(a) > 0 else "end")
+        lbl_raw = DIM_ZH.get(ax["key"], ax["label"]) if lang == "zh" else ax["label"]
+        lbl_short = (lbl_raw[:25] + "…") if len(lbl_raw) > 26 else lbl_raw
+        parts.append(
+            f"<text x='{lx:.1f}' y='{ly + 4:.1f}' text-anchor='{anchor}' font-size='12' font-weight='600' fill='#334155'>{html.escape(lbl_short)}</text>"
+        )
+
+    # Top 3 profiles overlay (light dashed/tinted polygons)
+    by_prof = fw.get("by_profile") or {}
+    top_profs = list(by_prof.items())[:3]
+    legend_items: list[tuple[str, str]] = []
+    for pid, pmap in top_profs:
+        col = palette.get(pid, "#64748b")
+        pts_list = []
+        for ax, a in zip(axes, angles):
+            mx = float(ax.get("max_score") or 5.0)
+            frac = max(0.04, min(1.0, float(pmap.get(ax["key"], 0.0)) / mx))
+            pts_list.append(f"{cx + radius * frac * math.cos(a):.1f},{cy + radius * frac * math.sin(a):.1f}")
+        parts.append(
+            f"<polygon points='{' '.join(pts_list)}' fill='{col}' fill-opacity='0.07' stroke='{col}' stroke-width='1.6' stroke-dasharray='5 3'/>"
+        )
+        legend_items.append((_profile_label(pid, lang), col))
+
+    # Corpus mean polygon (bold foreground)
+    mean_pts = []
+    for ax, a in zip(axes, angles):
+        mx = float(ax.get("max_score") or 5.0)
+        frac = max(0.04, min(1.0, float(ax["mean"]) / mx))
+        px = cx + radius * frac * math.cos(a)
+        py = cy + radius * frac * math.sin(a)
+        mean_pts.append(f"{px:.1f},{py:.1f}")
+    parts.append(
+        f"<polygon points='{' '.join(mean_pts)}' fill='#0284c7' fill-opacity='0.22' stroke='#0284c7' stroke-width='2.6'/>"
+    )
+    for ax, a in zip(axes, angles):
+        mx = float(ax.get("max_score") or 5.0)
+        frac = max(0.04, min(1.0, float(ax["mean"]) / mx))
+        px = cx + radius * frac * math.cos(a)
+        py = cy + radius * frac * math.sin(a)
+        parts.append(
+            f"<circle cx='{px:.1f}' cy='{py:.1f}' r='4.2' fill='#0284c7' stroke='#ffffff' stroke-width='1.2'>"
+            f"<title>{html.escape(ax['label'])}: {ax['mean']}/{mx}</title></circle>"
+        )
+
+    # Subtle vertical divider + right-side numeric summary panel
+    parts.append(f"<line x1='530' y1='20' x2='530' y2='{height - 20}' stroke='#e2e8f0' stroke-width='1'/>")
+    rx = 556
+    ry = 36
+    overall_lbl = I18N[lang]["radar_overall"]
+    parts.append(f"<rect x='{rx}' y='{ry - 10}' width='13' height='13' rx='3' fill='#0284c7'/>")
+    parts.append(f"<text x='{rx + 20}' y='{ry + 1}' font-size='13' font-weight='700' fill='#0f172a'>{html.escape(overall_lbl)}</text>")
+    ry += 25
+    for lbl, col in legend_items:
+        short = (lbl[:32] + "…") if len(lbl) > 33 else lbl
+        parts.append(f"<line x1='{rx}' y1='{ry - 3}' x2='{rx + 14}' y2='{ry - 3}' stroke='{col}' stroke-width='2.2' stroke-dasharray='4 2'/>")
+        parts.append(f"<text x='{rx + 20}' y='{ry + 1}' font-size='12' fill='#475569'>{html.escape(short)}</text>")
+        ry += 21
+
+    ry += 10
+    parts.append(f"<line x1='{rx}' y1='{ry - 12}' x2='{width - 20}' y2='{ry - 12}' stroke='#f1f5f9' stroke-width='1'/>")
+    for ax in axes:
+        lbl_raw = DIM_ZH.get(ax["key"], ax["label"]) if lang == "zh" else ax["label"]
+        short = (lbl_raw[:25] + "…") if len(lbl_raw) > 26 else lbl_raw
+        pct_bar = max(2.0, min(90.0, 90.0 * (float(ax["mean"]) / float(ax.get("max_score") or 5.0))))
+        parts.append(
+            f"<text x='{rx}' y='{ry + 2}' font-size='12' fill='#334155'>{html.escape(short)}</text>"
+            f"<rect x='{width - 175}' y='{ry - 8}' width='90' height='10' rx='5' fill='#e2e8f0'/>"
+            f"<rect x='{width - 175}' y='{ry - 8}' width='{pct_bar:.1f}' height='10' rx='5' fill='#0284c7'/>"
+            f"<text x='{width - 18}' y='{ry + 2}' text-anchor='end' font-size='12' font-weight='700' fill='#0f172a'>{ax['mean']:.2f} / {ax['max_score']:.0f}</text>"
+        )
+        ry += 25
+
+    parts.append("</svg>")
+    return "".join(parts), fw_id
+
+
 def build_dashboard_html(
     conn: sqlite3.Connection,
     *,
@@ -342,6 +475,20 @@ def build_dashboard_html(
             method_counts[m] += int(cnt)
     top_method_bars = [(m, c, "#0f766e") for m, c in method_counts.most_common(8)]
     svg_methods = _svg_horizontal_bars(top_method_bars, label_x=235)
+
+    dim_summary = analytics.get("dimensions") or {}
+    svg_radar, radar_fw = _svg_radar_chart(dim_summary, use_lang, palette)
+    radar_section_html = ""
+    if radar_fw:
+        n_axes = len((dim_summary.get(radar_fw) or {}).get("axes") or [])
+        radar_sub = html.escape(loc["radar_sub"].format(fw=radar_fw, n=n_axes))
+        radar_section_html = (
+            "<section class='card'>"
+            f"<h2>{loc['chart_radar']}</h2>"
+            f"<div class='legend'>{radar_sub}</div>"
+            f"{svg_radar}"
+            "</section>"
+        )
 
     # Venue rows HTML
     venue_rows_html = []
@@ -469,6 +616,8 @@ def build_dashboard_html(
       {svg_methods}
     </div>
   </section>
+
+  {radar_section_html}
 
   <section class="card">
     <h2>{loc['sec_venues']}</h2>

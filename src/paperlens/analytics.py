@@ -199,6 +199,9 @@ def compute_corpus_analytics(
                 "share_delta_pp": zres["diff_pp"] or 0.0,
                 "z_stat": zres["z"],
                 "p_value": zres["p_value"],
+                "fisher_p_value": zres.get("fisher_p_value"),
+                "recommended_test": zres.get("recommended_test"),
+                "small_sample_warning": bool(zres.get("small_sample_warning")),
             }
         )
     method_shifts.sort(key=lambda x: -x["share_delta_pp"])
@@ -244,6 +247,53 @@ def compute_corpus_analytics(
         for y in recent_years
     ]
 
+    # Aggregate multi-dimension quality scores from paper_dimensions (if populated)
+    dimensions_summary: dict[str, Any] = {}
+    if has_table(conn, "paper_dimensions") and rows:
+        paper_id_set = {r["paper_id"] for r in rows}
+        profile_by_pid = {r["paper_id"]: r["profile_id"] for r in rows}
+        dim_rows = conn.execute(
+            "SELECT paper_id, framework_id, dim_key, dim_label, score, max_score FROM paper_dimensions"
+        ).fetchall()
+        by_fw_all: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+        by_fw_prof: dict[str, dict[str, dict[str, list[float]]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+        dim_labels: dict[tuple[str, str], str] = {}
+        dim_max: dict[tuple[str, str], float] = {}
+        for dr in dim_rows:
+            pid = dr["paper_id"]
+            if pid not in paper_id_set:
+                continue
+            fw = dr["framework_id"]
+            dk = dr["dim_key"]
+            sc = float(dr["score"])
+            mx = float(dr["max_score"] or 5.0)
+            by_fw_all[fw][dk].append(sc)
+            by_fw_prof[fw][profile_by_pid[pid]][dk].append(sc)
+            dim_labels[(fw, dk)] = dr["dim_label"] or dk
+            dim_max[(fw, dk)] = mx
+
+        for fw, dmap in by_fw_all.items():
+            axes = []
+            for dk, vals in dmap.items():
+                mx = dim_max[(fw, dk)] or 5.0
+                mean_v = round(sum(vals) / len(vals), 2)
+                axes.append(
+                    {
+                        "key": dk,
+                        "label": dim_labels[(fw, dk)],
+                        "mean": mean_v,
+                        "max_score": mx,
+                        "pct": round(100.0 * mean_v / mx, 1),
+                        "n": len(vals),
+                    }
+                )
+            by_prof_means: dict[str, dict[str, float]] = {}
+            for prof_id, pdmap in by_fw_prof[fw].items():
+                by_prof_means[prof_id] = {
+                    dk: round(sum(vals) / len(vals), 2) for dk, vals in pdmap.items()
+                }
+            dimensions_summary[fw] = {"axes": axes, "by_profile": by_prof_means}
+
     return {
         "generated_at": now_iso(),
         "source_table": source_table,
@@ -260,6 +310,7 @@ def compute_corpus_analytics(
             {"pair": list(pair), "count": cnt} for pair, cnt in co_occurrence.most_common(12)
         ],
         "research_gaps": gaps,
+        "dimensions": dimensions_summary,
     }
 
 
@@ -312,19 +363,25 @@ def render_analytics_markdown(report: dict[str, Any]) -> str:
     if report["method_shifts"]:
         lines += [
             "",
-            "## 3. Emerging Methodological Trends (2023–2026 vs. 2019–2022, Two-Proportion z-Test)",
+            "## 3. Emerging Methodological Trends (2023–2026 vs. 2019–2022, z-Test & Fisher Exact)",
             "",
-            "| Method Family | 2019–2022 | 2023–2026 | Share Shift (pp) | z | p-value |",
-            "|---|---:|---:|---:|---:|---:|",
+            "| Method Family | 2019–2022 | 2023–2026 | Share Shift (pp) | z | p (z-test) | p (Fisher exact) |",
+            "|---|---:|---:|---:|---:|---:|---:|",
         ]
         for row in report["method_shifts"][:10]:
             sign = "+" if row["share_delta_pp"] >= 0 else ""
             pv = row.get("p_value")
             p_str = "<0.0001" if (pv is not None and pv < 0.0001) else (f"{pv:.4f}" if pv is not None else "—")
+            fpv = row.get("fisher_p_value")
+            fp_str = "<0.0001" if (fpv is not None and fpv < 0.0001) else (f"{fpv:.4f}" if fpv is not None else "—")
+            warn = " *" if row.get("small_sample_warning") else ""
             lines.append(
                 f"| {row['method']} | {row['count_2019_2022']} | {row['count_2023_2026']} | "
-                f"{sign}{row['share_delta_pp']} | {row.get('z_stat', '—')} | {p_str} |"
+                f"{sign}{row['share_delta_pp']} | {row.get('z_stat', '—')} | {p_str}{warn} | {fp_str} |"
             )
+        if any(r.get("small_sample_warning") for r in report["method_shifts"][:10]):
+            lines.append("")
+            lines.append("*\\* Small-sample warning ($n < 30$ or expected cell $< 5$): rely on exact two-sided Fisher's test $p$-value.*")
 
     if report["method_co_occurrence"]:
         lines += [

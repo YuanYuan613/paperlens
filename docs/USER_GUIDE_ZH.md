@@ -1,4 +1,4 @@
-# PaperLens 中文完整使用指南（v0.3.2）
+# PaperLens 中文完整使用指南（v0.4.0）
 
 这份指南面向科研人员、研究生与高校竞赛团队，完整演示如何用 **PaperLens** 从零构建本地论文库、运行多学科方法学分析、生成**全中文离线交互式可视化看板**、导出 BibTeX / PRISMA 证据矩阵，并用真实已发表顶刊基线对自己的论文手稿做客观体检。
 
@@ -57,9 +57,9 @@ paperlens evaluate --db data/sample_db.sqlite --gold data/gold_sample.jsonl
 
 ## 三、从零构建你自己的本地论文库（`paperlens ingest`）
 
-PaperLens 内置了零依赖导入器，支持直接从 **OpenAlex 开放学术 API** 或本地 **BibTeX / CSV / JSON** 文件自动去重入库。
+PaperLens 内置了零依赖导入器，支持直接从 **OpenAlex API**、**Crossref Works API** 或本地 **BibTeX (`.bib`) / RIS (`.ris`) / CSV / JSON / JSONL** 文件自动去重入库。
 
-### 方式 1：直接从 OpenAlex 按主题或期刊 ISSN 批量导入
+### 方式 1：直接从 OpenAlex 或 Crossref 按主题/期刊 ISSN 批量导入
 
 ```bash
 # 示例 A：按关键词抓 Safety Science（ISSN 0925-7535）近 6 年文献并自动分析建索引
@@ -71,7 +71,14 @@ paperlens ingest --db my_papers.sqlite \
   --domain evacuation_safety \
   --analyze
 
-# 示例 B：抓取开放获取（OA）的多智能体推理文献
+# 示例 B：从 Crossref Works API 按关键词抓取高被引论文
+paperlens ingest --db my_papers.sqlite \
+  --crossref "pedestrian evacuation simulation" \
+  --year-min 2020 --max-records 50 \
+  --domain evacuation_safety \
+  --analyze
+
+# 示例 C：抓取开放获取（OA）的多智能体推理文献
 paperlens ingest --db my_papers.sqlite \
   --openalex "multi-agent reasoning" \
   --year-min 2023 \
@@ -80,11 +87,11 @@ paperlens ingest --db my_papers.sqlite \
   --analyze
 ```
 
-### 方式 2：导入从 Zotero / Google Scholar / Elsevier 导出的 `.bib` 或 `.csv`
+### 方式 2：导入从 Zotero / EndNote / Web of Science / Scopus 导出的 `.bib`、`.ris` 或 `.csv`
 
 ```bash
 paperlens ingest --db my_papers.sqlite \
-  --file my_zotero_export.bib \
+  --file my_zotero_export.ris \
   --domain safety_evacuation \
   --journal-group "My Reading List" \
   --analyze
@@ -104,11 +111,12 @@ paperlens dashboard --db my_papers.sqlite --lang zh -o outputs/科研文献看�
 
 双击生成的 `.html` 文件，即可在浏览器中离线使用以下功能：
 1. **顶部 5 张核心 KPI 卡**：文献总数与年份跨度、全文覆盖率与置信度、库内 **h-index / g-index** 与被引中位数/IQR、全文开源代码率（附 **Wilson 95% 置信区间**）、**Pielou 均匀度 $J'$（附原始香农熵 $H'$）**。
-2. **4 张高清矢量 SVG 科研图表**：
+2. **5 张高清矢量 SVG 科研图表**：
    - 五大研究领域分布柱状图；
    - 历年发文量与开源代码演进双层趋势图；
    - **各学科验证等级（L0–L4）堆叠占比图**（悬停显示精确篇数与比例）；
-   - 高频核心研究方法家族 Top 8 分布图。
+   - 高频核心研究方法家族 Top 8 分布图；
+   - **多维科研质量与稳健性雷达图**（基于 `paper_dimensions`，同时对比全库均值与 Top 3 学科分布）。
 3. **重点顶刊实证基线表**：对比各顶刊的 `L0–L2` 占比、`L3–L4` 占比与全文开源率（全部带 Wilson 95% 置信区间）。
 4. **交互式文献检索与多维筛选台**：
    - 支持空格分隔多关键词实时检索（覆盖标题、期刊、方法、指标、作者与中文领域名）；
@@ -119,7 +127,26 @@ paperlens dashboard --db my_papers.sqlite --lang zh -o outputs/科研文献看�
 
 ## 五、科研核心进阶工作流
 
-### 1. 非破坏式多学科分析与人工覆写（`manual > auto`）
+### 1. 非破坏式多学科分析、规则溯源（`--explain`）与多维评分
+
+如果你想核查某篇论文为什么被判定为某个验证等级或方法家族，直接运行规则溯源：
+
+```bash
+# 查看命中的具体正则、章节作用域、原文片段与置信度拆解（也支持 --json）
+paperlens explain --db my_papers.sqlite "doi:10.1016/j.ssci.2019.01.008"
+# 等价写法：
+paperlens analyze --db my_papers.sqlite --explain "doi:10.1016/j.ssci.2019.01.008"
+```
+
+如果你希望为论文写入人工核定的多维评审分（如 6 维或自定义 12 维框架，并同步体现在看板雷达图中）：
+
+```bash
+paperlens score-dimension --db my_papers.sqlite \
+  --paper-id "doi:10.1016/j.ssci.2019.01.008" \
+  --framework paperlens_6d \
+  --dim-key empirical_validation --dim-label "Empirical Validation" \
+  --score 4.5 --rationale "人工复核原文实证数据"
+```
 
 当你人工精读完某篇核心论文、希望锁定它的验证等级或方法分类时，使用 `override` 命令：
 

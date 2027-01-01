@@ -264,6 +264,7 @@ class PaperLensTestSuite(unittest.TestCase):
         from paperlens.stats import (
             classification_metrics,
             cohens_kappa,
+            fisher_exact_2x2,
             g_index,
             h_index,
             pielou_evenness,
@@ -287,8 +288,14 @@ class PaperLensTestSuite(unittest.TestCase):
         ztest = two_proportion_z_test(40, 100, 10, 100)
         self.assertLess(ztest["p_value"], 0.001)
         self.assertFalse(ztest["small_sample_warning"])
+        self.assertEqual(ztest["recommended_test"], "two_proportion_z")
         zsmall = two_proportion_z_test(2, 10, 1, 10)
         self.assertTrue(zsmall["small_sample_warning"])
+        self.assertEqual(zsmall["recommended_test"], "fisher_exact")
+        self.assertAlmostEqual(zsmall["fisher_p_value"], 1.0, places=3)
+        # Classic Lady Tasting Tea table [[4, 0], [0, 4]]: exact two-sided p = 2 / C(8,4) = 2/70 = 0.028571
+        tea = fisher_exact_2x2(4, 0, 0, 4)
+        self.assertAlmostEqual(tea["p_value"], 2.0 / 70.0, places=5)
         self.assertEqual(cohens_kappa(["a", "b", "a"], ["a", "b", "a"]), 1.0)
         self.assertGreater(weighted_ordinal_kappa([0, 1, 2, 3, 4], [0, 1, 2, 3, 3]), 0.85)
         self.assertGreater(weighted_ordinal_kappa([0, 1, 2, 3, 4], [0, 1, 2, 3, 3], weights="quadratic"), 0.90)
@@ -313,8 +320,8 @@ class PaperLensTestSuite(unittest.TestCase):
                 self.assertIn("TY  - JOUR", ris_p.read_text(encoding="utf-8"))
                 self.assertIn("Evidence Synthesis Matrix", mat_p.read_text(encoding="utf-8"))
 
-                # Test local BibTeX ingestion + deduplication
-                from paperlens.ingest import ingest_file
+                # Test local BibTeX & RIS ingestion + deduplication
+                from paperlens.ingest import ingest_file, parse_ris_text
                 ingest_db = tmp_dir / "ingested.sqlite"
                 iconn = connect(ingest_db)
                 try:
@@ -323,13 +330,54 @@ class PaperLensTestSuite(unittest.TestCase):
                     res2 = ingest_file(iconn, bib_p, domain_tag="evacuation_safety")
                     self.assertEqual(res2["inserted"], 0)
                     self.assertEqual(res2["skipped_duplicates"], 4)
+                    # Verify RIS parser round-trip from exported RIS file
+                    ris_rows = parse_ris_text(ris_p.read_text(encoding="utf-8"))
+                    self.assertEqual(len(ris_rows), 4)
+                    ris_db = tmp_dir / "ris_ingested.sqlite"
+                    rconn = connect(ris_db)
+                    try:
+                        res_ris = ingest_file(rconn, ris_p, domain_tag="evacuation_safety")
+                        self.assertEqual(res_ris["inserted"], 4)
+                    finally:
+                        rconn.close()
                 finally:
                     iconn.close()
 
-                # Standalone offline HTML dashboard (EN + ZH)
+                # Verify paper_dimensions population, manual preservation & radar chart rendering
+                dim_count = conn.execute("SELECT COUNT(*) FROM paper_dimensions WHERE framework_id='paperlens_6d'").fetchone()[0]
+                self.assertEqual(dim_count, 24)  # 4 papers * 6 dimensions
+                rc_dim = cli_main([
+                    "score-dimension", "--db", str(db_path),
+                    "--paper-id", "doi:10.1016/j.ssci.2025.00001",
+                    "--framework", "paperlens_6d",
+                    "--dim-key", "empirical_validation",
+                    "--dim-label", "Empirical Validation",
+                    "--score", "4.8",
+                    "--rationale", "Expert verified",
+                ])
+                self.assertEqual(rc_dim, 0)
+                run_batch_analysis(conn, db_path, rebuild_fts=False)
+                kept = conn.execute(
+                    "SELECT score, source_layer FROM paper_dimensions WHERE paper_id=? AND framework_id='paperlens_6d' AND dim_key='empirical_validation'",
+                    ("doi:10.1016/j.ssci.2025.00001",),
+                ).fetchone()
+                self.assertEqual(kept["score"], 4.8)
+                self.assertEqual(kept["source_layer"], "manual")
+
+                # Verify --explain rule provenance (API + CLI)
+                from paperlens.analyzer import explain_paper, render_explain_markdown
+                trace = explain_paper(conn, db_path, "doi:10.1016/j.ssci.2025.00001")
+                self.assertEqual(trace["routing"]["profile_id"], "safety_evacuation")
+                self.assertTrue(len(trace["rules_matched"]["methods"]) >= 1)
+                self.assertIn("final_confidence", trace["confidence_breakdown"])
+                self.assertIn("Rule Provenance Trace", render_explain_markdown(trace))
+                self.assertEqual(cli_main(["explain", "--db", str(db_path), "10.1016/j.ssci.2025.00001"]), 0)
+
+                # Standalone offline HTML dashboard (EN + ZH) including Radar Chart
                 dash_p = write_dashboard(conn, tmp_dir / "obs.html", title="Test Observatory", lang="en")
                 dash_txt = dash_p.read_text(encoding="utf-8")
                 self.assertIn("Test Observatory", dash_txt)
+                self.assertIn("Multi-Dimension Rigor Profile", dash_txt)
                 self.assertIn("Copy Filtered BibTeX", dash_txt)
                 self.assertIn("Download Filtered CSV", dash_txt)
                 self.assertNotIn("https://cdn.", dash_txt)
@@ -337,6 +385,7 @@ class PaperLensTestSuite(unittest.TestCase):
                 dash_zh = write_dashboard(conn, tmp_dir / "obs_zh.html", lang="zh")
                 dash_zh_txt = dash_zh.read_text(encoding="utf-8")
                 self.assertIn("PaperLens 科研文献可视化分析看板", dash_zh_txt)
+                self.assertIn("多维科研质量与稳健性雷达图", dash_zh_txt)
                 self.assertIn("导出当前筛选 CSV", dash_zh_txt)
                 self.assertIn("各学科验证等级（L0–L4）结构占比", dash_zh_txt)
                 self.assertNotIn("https://cdn.", dash_zh_txt)

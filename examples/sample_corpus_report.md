@@ -1,9 +1,9 @@
 # PaperLens Multi-Domain Corpus Analytics Report
 
-- **Generated at**: `2027-01-01T13:29:07Z`
+- **Generated at**: `2027-01-01T13:37:04Z`
 - **Source layer**: `paper_analyses`
 - **Total papers**: **150** | **Full-text analyzed**: **0** (0.0%)
-- **Year span**: 2018–2026 | **h-index / g-index**: **97 / 150** | **Median citations (IQR)**: 153.5 (527.0) | **Method Entropy H' / Evenness J'**: 3.322 / 0.95
+- **Year span**: 2018–2026 | **h-index / g-index**: **97 / 150** | **Median citations (IQR)**: 153.5 (527.0) | **Method Entropy H' / Evenness J'**: 3.295 / 0.943
 
 ---
 
@@ -11,11 +11,11 @@
 
 | Profile | Papers | Full-Text | h-index | Tier >= L3 [95% CI] | FT Open-Code [95% CI] | Dominant Method |
 |---|---:|---:|---:|---:|---:|---|
-| AI, Machine Learning, Multi-Agent & Computer Systems (`ai_cs_systems`) | 30 | 0 | 28 | 23.3% [11.8–40.9%] | — | Survey / Taxonomy / Position Paper |
-| Statistics, Numerical Analysis, Optimization & Control (`math_stat_numerical`) | 30 | 0 | 28 | 3.3% [0.6–16.7%] | — | Mathematical / Statistical Formulation |
+| AI, Machine Learning, Multi-Agent & Computer Systems (`ai_cs_systems`) | 34 | 0 | 32 | 20.6% [10.3–36.8%] | — | Survey / Taxonomy / Position Paper |
 | Safety, Evacuation & Healthcare Operations (`safety_evacuation`) | 30 | 0 | 16 | 46.7% [30.2–63.9%] | — | Field Drill / Observational Study |
 | Philosophy, Risk Ethics & Science Policy (`philosophy_ethics`) | 30 | 0 | 20 | 30.0% [16.7–47.9%] | — | Normative / Conceptual Ethical Analysis |
 | Interdisciplinary Earth, Urban, Energy & Complex Systems (`interdisciplinary_science`) | 30 | 0 | 29 | 50.0% [33.2–66.8%] | — | Empirical / Econometric / Statistical Modeling |
+| Statistics, Numerical Analysis, Optimization & Control (`math_stat_numerical`) | 26 | 0 | 24 | 3.8% [0.7–18.9%] | — | Mathematical / Statistical Formulation |
 
 ## 2. Empirical Venue Baselines (Top Journals / Venues)
 
@@ -37,11 +37,12 @@
 | Frontiers in psychology | 2 | 0 | 0 | 0.0% [0.0–65.8%] | — | `—` |
 | Computer Methods in Applied Mechanics and Engineering | 2 | 0 | 2 | 100.0% [34.2–100.0%] | — | `—` |
 
-## 3. Emerging Methodological Trends (2023–2026 vs. 2019–2022, Two-Proportion z-Test)
+## 3. Emerging Methodological Trends (2023–2026 vs. 2019–2022, z-Test & Fisher Exact)
 
-| Method Family | 2019–2022 | 2023–2026 | Share Shift (pp) | z | p-value |
-|---|---:|---:|---:|---:|---:|
-| Empirical / Econometric / Statistical Modeling | 6 | 9 | +2.3 | 0.453 | 0.6504 |
+| Method Family | 2019–2022 | 2023–2026 | Share Shift (pp) | z | p (z-test) | p (Fisher exact) |
+|---|---:|---:|---:|---:|---:|---:|
+| Survey / Taxonomy / Position Paper | 2 | 9 | +8.36 | 1.894 | 0.0583 | 0.0670 |
+| Empirical / Econometric / Statistical Modeling | 6 | 9 | +2.3 | 0.453 | 0.6504 | 0.7865 |
 
 ## 4. Cross-Method Combinations (Most Frequent Method Pairs)
 
@@ -54,8 +55,8 @@
 | Agent-Based / Cellular Automata Simulation + Field Drill / Observational Study | 4 |
 | Applied / Bioethics / Risk Governance Analysis + Empirical Ethics / Experimental Philosophy / Policy Survey | 4 |
 | Literature Review / Legal-Regulatory Analysis + Normative / Conceptual Ethical Analysis | 4 |
-| Control Theory / Stability / Multi-Agent Control + Review / Tutorial / Monograph | 4 |
 | Foundation Model / LLM Reasoning & Alignment + Multi-Agent / Planning / RL System | 3 |
+| Multi-Agent / Planning / RL System + Survey / Taxonomy / Position Paper | 3 |
 | PDE/ODE Numerical Discretization (FEM/FVM/FDM/Spectral) + SciML / PINNs / Surrogate & Reduced-Order Modeling | 3 |
 
 ## 5. Publication & Open-Code Trajectory (2016+)
@@ -76,8 +77,8 @@
 
 | Domain Profile | Papers | Full-Text | FT Code Repo (%) | High-Tier Validation >= L3 (%) | Most Common Limitation |
 |---|---:|---:|---:|---:|---|
-| AI, Machine Learning, Multi-Agent & Computer Systems | 30 | 0 | — | 23.3% | `none` |
-| Statistics, Numerical Analysis, Optimization & Control | 30 | 0 | — | 3.3% | `none` |
+| AI, Machine Learning, Multi-Agent & Computer Systems | 34 | 0 | — | 20.6% | `none` |
 | Safety, Evacuation & Healthcare Operations | 30 | 0 | — | 46.7% | `none` |
 | Philosophy, Risk Ethics & Science Policy | 30 | 0 | — | 30.0% | `none` |
 | Interdisciplinary Earth, Urban, Energy & Complex Systems | 30 | 0 | — | 50.0% | `none` |
+| Statistics, Numerical Analysis, Optimization & Control | 26 | 0 | — | 3.8% | `none` |

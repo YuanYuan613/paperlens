@@ -3,7 +3,8 @@
 Provides publication-grade statistical uncertainty and comparative inference
 without requiring numpy or scipy:
   - Wilson score confidence intervals for binomial proportions
-  - Two-proportion z-test (two-sided p-value via normal erf)
+  - Two-proportion z-test (two-sided p-value via normal erf) with small-sample warning
+  - Exact two-sided Fisher's exact test for 2x2 contingency tables (zero-dependency log-factorial)
   - Bibliometric indicators: h-index, g-index, median/IQR, Shannon entropy H' & Pielou's evenness J'
   - Year- and profile-normalized citation impact (nCI, FWCI-like ratio)
   - Classification & ordinal agreement metrics: Precision/Recall/F1, Cohen's kappa,
@@ -40,25 +41,102 @@ def wilson_ci(successes: int, total: int, confidence: float = 0.95) -> tuple[flo
     return round(p * 100.0, 1), round(lo * 100.0, 1), round(hi * 100.0, 1)
 
 
-def two_proportion_z_test(k1: int, n1: int, k2: int, n2: int) -> dict[str, float | bool | None]:
+def fisher_exact_2x2(a: int, b: int, c: int, d: int) -> dict[str, float | None]:
+    """Exact two-sided Fisher's exact test for a 2x2 contingency table [[a, b], [c, d]].
+
+    Uses log-factorials (``math.lgamma``) for numerical stability across small and large counts,
+    summing all table probabilities ``P(X) <= P(observed)`` (standard R / SciPy two-sided criterion).
+    """
+    a, b, c, d = int(a), int(b), int(c), int(d)
+    if min(a, b, c, d) < 0:
+        raise ValueError("Contingency table counts must be non-negative.")
+    r1 = a + b
+    r2 = c + d
+    c1 = a + c
+    c2 = b + d
+    n = r1 + r2
+    if n == 0 or r1 == 0 or r2 == 0 or c1 == 0 or c2 == 0:
+        return {"p_value": 1.0, "odds_ratio": None}
+
+    log_const = (
+        math.lgamma(r1 + 1)
+        + math.lgamma(r2 + 1)
+        + math.lgamma(c1 + 1)
+        + math.lgamma(c2 + 1)
+        - math.lgamma(n + 1)
+    )
+
+    def _prob(x: int) -> float:
+        return math.exp(
+            log_const
+            - (
+                math.lgamma(x + 1)
+                + math.lgamma(r1 - x + 1)
+                + math.lgamma(c1 - x + 1)
+                + math.lgamma(r2 - c1 + x + 1)
+            )
+        )
+
+    lo = max(0, c1 - r2)
+    hi = min(r1, c1)
+    p_obs = _prob(a)
+    eps = p_obs * 1e-12
+    p_two = sum(p for x in range(lo, hi + 1) if (p := _prob(x)) <= p_obs + eps)
+    p_two = min(1.0, max(0.0, p_two))
+
+    if b == 0 or c == 0:
+        odds_ratio = float("inf") if (a > 0 and d > 0) else 0.0
+    else:
+        odds_ratio = round((a * d) / (b * c), 4)
+    return {
+        "p_value": round(p_two, 6),
+        "odds_ratio": odds_ratio if odds_ratio != float("inf") else None,
+    }
+
+
+def two_proportion_z_test(k1: int, n1: int, k2: int, n2: int) -> dict[str, float | bool | str | None]:
     """Two-sided pooled z-test comparing proportions k1/n1 vs k2/n2.
 
-    Flags ``small_sample_warning`` when n1 < 30, n2 < 30, or any expected cell count < 5.
+    Flags ``small_sample_warning`` when n1 < 30, n2 < 30, or any expected cell count < 5,
+    and automatically computes exact ``fisher_p_value`` (exact two-sided Fisher's test)
+    so small-sample comparisons always have a valid exact p-value.
     """
     if n1 <= 0 or n2 <= 0:
-        return {"diff_pp": None, "z": None, "p_value": None, "small_sample_warning": True}
+        return {
+            "diff_pp": None,
+            "z": None,
+            "p_value": None,
+            "fisher_p_value": None,
+            "recommended_test": "none",
+            "small_sample_warning": True,
+        }
     p1 = k1 / n1
     p2 = k2 / n2
     diff_pp = round((p1 - p2) * 100.0, 2)
     p_pool = (k1 + k2) / (n1 + n2)
     expected = [n1 * p_pool, n1 * (1.0 - p_pool), n2 * p_pool, n2 * (1.0 - p_pool)]
     small_sample = (n1 < 30) or (n2 < 30) or any(e < 5.0 for e in expected)
+    fisher_p = fisher_exact_2x2(k1, max(0, n1 - k1), k2, max(0, n2 - k2))["p_value"]
     se = math.sqrt(max(p_pool * (1.0 - p_pool) * (1.0 / n1 + 1.0 / n2), 0.0))
     if se == 0.0:
-        return {"diff_pp": diff_pp, "z": 0.0, "p_value": 1.0, "small_sample_warning": small_sample}
+        return {
+            "diff_pp": diff_pp,
+            "z": 0.0,
+            "p_value": 1.0,
+            "fisher_p_value": fisher_p,
+            "recommended_test": "fisher_exact" if small_sample else "two_proportion_z",
+            "small_sample_warning": small_sample,
+        }
     z = (p1 - p2) / se
     p_val = math.erfc(abs(z) / math.sqrt(2.0))
-    return {"diff_pp": diff_pp, "z": round(z, 3), "p_value": round(p_val, 4), "small_sample_warning": small_sample}
+    return {
+        "diff_pp": diff_pp,
+        "z": round(z, 3),
+        "p_value": round(p_val, 4),
+        "fisher_p_value": round(float(fisher_p), 4) if fisher_p is not None else None,
+        "recommended_test": "fisher_exact" if small_sample else "two_proportion_z",
+        "small_sample_warning": small_sample,
+    }
 
 
 def h_index(citations: Sequence[int]) -> int:

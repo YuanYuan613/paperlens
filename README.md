@@ -13,14 +13,18 @@
 
 ## Offline Interactive Research Observatory Preview
 
-Generate a single-file, zero-CDN HTML observatory in English (`--lang en`) or Chinese (`--lang zh`) with 4 inline SVG charts, Wilson 95% CI venue baselines, live faceted search, and 1-click BibTeX/CSV export:
+Generate a single-file, zero-CDN HTML observatory in English (`--lang en`) or Chinese (`--lang zh`) with **5 inline SVG charts** (including a multi-dimension rigor **radar chart** backed by `paper_dimensions`), Wilson 95% CI venue baselines, live faceted search, and 1-click BibTeX/CSV export:
 
 ![PaperLens English Research Observatory](./docs/assets/dashboard_en.png)
 
+![PaperLens Multi-Dimension Rigor Radar Chart](./docs/assets/radar_en.png)
+
 <details>
-<summary>View Chinese Observatory Preview (查看全中文交互看板预览)</summary>
+<summary>View Chinese Observatory & Radar Preview (查看全中文交互看板与多维雷达图预览)</summary>
 
 ![PaperLens Chinese Research Observatory](./docs/assets/dashboard_zh.png)
+
+![PaperLens Chinese Multi-Dimension Radar Chart](./docs/assets/radar_zh.png)
 
 </details>
 
@@ -34,24 +38,26 @@ Most literature tools stop at PDF storage or send unpublished drafts to external
 - **Pluggable multi-domain ladders**: Separate domain-specific validation tiers (`L0–L4`) across 5 disciplines (`safety_evacuation`, `ai_cs_systems`, `math_stat_numerical`, `philosophy_ethics`, `interdisciplinary_science`) so *SIAM*, *NeurIPS*, *Safety Science*, and *Bioethics* papers are never forced into one rubric.
 - **Section-aware, traceable extraction**: Truncates `References`, isolates `Methods / Results / Limitations / Availability`, and attaches verifiable evidence snippets and confidence scores to every label.
 - **Non-destructive provenance (`manual > auto`)**: Never mutates legacy/curated tables; supports CLI `manual_overrides` and full run audit trails (`analysis_runs`).
-- **Publication-grade scientific workflow**: Built-in **h-index / g-index**, **Shannon entropy ($H'$) & Pielou's evenness ($J'$)**, **two-proportion $z$-test** trend significance (with small-sample guardrails), **Cohen's $\kappa$ / weighted ordinal $\kappa_w$** gold-standard evaluation harness, **BibTeX / RIS / PRISMA Evidence Matrix** exporters, and a **zero-CDN bilingual offline HTML Research Observatory**.
+- **Publication-grade scientific workflow**: Built-in **h-index / g-index**, **Shannon entropy ($H'$) & Pielou's evenness ($J'$)**, **two-proportion $z$-test + exact two-sided Fisher's exact test**, **Cohen's $\kappa$ / weighted ordinal $\kappa_w$** (linear & quadratic), **`--explain` rule provenance**, generic **`paper_dimensions` multi-dimension scoring + radar chart**, **BibTeX / RIS / PRISMA Evidence Matrix** exporters, and a **zero-CDN bilingual offline HTML Research Observatory**.
 
 ---
 
-## Feature Overview (v0.3.2)
+## Feature Overview (v0.4.0)
 
 | Command | Scientific Capability |
 |---|---|
-| `paperlens ingest` | Zero-dependency **OpenAlex API** & local **BibTeX / CSV / JSON / JSONL** deduplicating corpus builder (`--analyze` ready) |
-| `paperlens analyze` | Non-destructive section-aware multi-domain distillation (IMRaD & Nature-aware, optional `--profiles-config custom.json`) + SQLite FTS5 index |
+| `paperlens ingest` | Zero-dependency **OpenAlex API**, **Crossref Works API**, & local **BibTeX (`.bib`) / RIS (`.ris`) / CSV / JSON / JSONL** deduplicating corpus builder (`--analyze` ready) |
+| `paperlens analyze` | Non-destructive section-aware multi-domain distillation (IMRaD & Nature-aware, negation-guarded validation ladder, optional `--profiles-config custom.json`), automatic **6D `paper_dimensions` scoring**, & SQLite FTS5 index |
+| `paperlens explain` | **Rule provenance mode (`--explain`)**: trace exact matched regex rules, section scopes, snippets, and confidence breakdown for any paper |
+| `paperlens score-dimension` | Store custom multi-dimension rubric scores (e.g., 6D/12D review frameworks) into `paper_dimensions` with `manual > auto` precedence |
 | `paperlens search` | Weighted SQLite FTS5 **BM25** search + faceted filtering (profile, venue, year, tier, fulltext, open-code) |
-| `paperlens report` | Cross-domain analytics with **Wilson 95% CI**, **h/g-index**, **median/IQR**, **Shannon $H'$ / Pielou's $J'$**, and **two-proportion $z$-test** shifts |
+| `paperlens report` | Cross-domain analytics with **Wilson 95% CI**, **h/g-index**, **median/IQR**, **Shannon $H'$ / Pielou's $J'$**, **two-proportion $z$-test + Fisher exact test** |
 | `paperlens benchmark` | Pure-Python **TF-IDF cosine** comparator matching + venue tolerance baselines + pre-submission desk checks |
 | `paperlens cite` | Export filtered subsets directly to **BibTeX (`.bib`)**, **RIS (`.ris`)**, **CSV**, or **PRISMA Evidence Synthesis Matrix (`.md`)** |
-| `paperlens evaluate` | Gold-standard validation harness computing **Accuracy, Macro-F1, Cohen's $\kappa$, Linearly Weighted Ordinal $\kappa_w$, MAE** & error audit |
-| `paperlens dashboard` | Bilingual (**`--lang en|zh`**) single-file, **zero-CDN offline HTML Research Observatory** with 4 inline SVG charts, live sorting/filtering, and 1-click BibTeX & CSV export |
+| `paperlens evaluate` | Gold-standard validation harness computing **Accuracy, Macro-F1, Cohen's $\kappa$, Linear/Quadratic Weighted Ordinal $\kappa_w$, MAE** & error audit |
+| `paperlens dashboard` | Bilingual (**`--lang en|zh`**) single-file, **zero-CDN offline HTML Research Observatory** with **5 inline SVG charts** (including multi-dimension radar), live sorting/filtering, and 1-click BibTeX & CSV export |
 | `paperlens override` | Record human expert adjudications (`manual > auto` precedence across re-runs) |
-| `paperlens doctor` | Database integrity, foreign-key, fulltext path, duplicate DOI, and coverage diagnostics |
+| `paperlens doctor` | Database integrity, foreign-key, fulltext path, duplicate DOI, and `paper_dimensions` coverage diagnostics |
 | `paperlens make-sample` | Generate a copyright- and privacy-safe, metadata-only SQLite sample (supports `--pin-gold`) for reproducible sharing |
 
 ---
@@ -87,9 +93,13 @@ paperlens cite --db data/sample_db.sqlite --profile safety_evacuation --format b
 paperlens dashboard --db data/sample_db.sqlite --lang en -o outputs/observatory.html
 paperlens dashboard --db data/sample_db.sqlite --lang zh -o outputs/observatory_zh.html
 
-# 7. Or build your own corpus from scratch via OpenAlex or local BibTeX/CSV
+# 7. Trace exact matched regex rules & confidence for any paper (--explain)
+paperlens explain --db data/sample_db.sqlite "doi:10.1016/j.ssci.2019.01.008"
+
+# 8. Or build your own corpus from scratch via OpenAlex, Crossref, BibTeX, RIS, or CSV
 paperlens ingest --db my_corpus.sqlite --openalex "hospital evacuation" --year-min 2020 --max-records 100 --analyze
-paperlens ingest --db my_corpus.sqlite --file my_zotero_export.bib --analyze
+paperlens ingest --db my_corpus.sqlite --crossref "hospital evacuation" --year-min 2020 --max-records 50 --analyze
+paperlens ingest --db my_corpus.sqlite --file my_zotero_export.ris --analyze
 ```
 
 ---
@@ -100,10 +110,10 @@ Running `paperlens evaluate --db data/sample_db.sqlite --gold data/gold_sample.j
 
 | Evaluation Task | N | Accuracy / Precision | Macro-F1 / Within-1 | Agreement ($\kappa$) |
 |---|---:|---:|---:|---:|
-| Domain Profile Routing | 25 | **1.000** | Macro-F1 = **1.000** | $\kappa = \mathbf{1.000}$ |
+| Domain Profile Routing | 25 | **0.960** | Macro-F1 = **0.960** | $\kappa = \mathbf{0.950}$ |
 | Public Code Repo Detection | 25 | Prec = **1.000** | Rec = **1.000** | $\kappa = \mathbf{1.000}$ |
 | Validation Tier (`L0–L4`, abstract-only) | 25 | Exact = **0.760** | Within-$\pm 1$ = **0.800** | Weighted $\kappa_w = \mathbf{0.651}$ (MAE = 0.56) |
-| Primary Method Classification | 9 | Exact = **0.889** | Tag-Recall = **1.000** | — |
+| Primary Method Classification | 9 | Exact = **0.778** | Tag-Recall = **0.889** | — |
 
 *(Scope & boundary notes: (1) `data/gold_sample.jsonl` ($n=25$, 5 papers per profile) is a small regression/demo benchmark and does not represent population-level generalization accuracy across disciplines; abstract-only validation extraction is intentionally conservative. (2) SQLite FTS5 uses the `porter unicode61` tokenizer optimized for English/space-delimited text and does not automatically segment CJK characters — for Chinese corpora, include English titles/abstracts or plan a trigram tokenizer.)*
 
@@ -157,7 +167,7 @@ If PaperLens assists your literature synthesis, bibliometric study, or manuscrip
 @software{yuan2027paperlens,
   author = {Yuan},
   title = {{PaperLens}: Zero-Dependency Multi-Domain Academic Paper Analyzer and Empirical Venue Benchmarker},
-  version = {0.3.2},
+  version = {0.4.0},
   year = {2027},
   url = {https://github.com/YuanYuan613/paperlens}
 }

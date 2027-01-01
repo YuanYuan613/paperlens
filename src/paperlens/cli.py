@@ -7,13 +7,13 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .analyzer import run_batch_analysis
+from .analyzer import explain_paper, render_explain_markdown, run_batch_analysis
 from .analytics import compute_corpus_analytics, render_analytics_markdown, save_analytics_outputs
 from .benchmark import benchmark_manuscript, render_benchmark_markdown
 from .dashboard import write_dashboard
 from .evaluate import evaluate_against_gold, render_evaluation_markdown
 from .exports import fetch_records_for_export, save_citation_export
-from .ingest import ingest_file, ingest_openalex
+from .ingest import ingest_crossref, ingest_file, ingest_openalex
 from .maintenance import build_sanitized_sample_db, export_csv_json, run_doctor
 from .profiles import PROFILES, register_profile_overrides
 from .retrieval import search_papers
@@ -33,6 +33,18 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     if getattr(args, "profiles_config", None):
         register_profile_overrides(args.profiles_config)
     db_path = Path(args.db)
+    if getattr(args, "explain", None):
+        conn = connect(db_path, readonly=True)
+        try:
+            trace = explain_paper(conn, db_path, args.explain, profile_override=args.profile)
+        finally:
+            conn.close()
+        if getattr(args, "json", False):
+            print(json.dumps(trace, ensure_ascii=False, indent=2))
+        else:
+            print(render_explain_markdown(trace))
+        return 0
+
     conn = connect(db_path, readonly=False)
     try:
         summary = run_batch_analysis(
@@ -46,6 +58,52 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_explain(args: argparse.Namespace) -> int:
+    if getattr(args, "profiles_config", None):
+        register_profile_overrides(args.profiles_config)
+    db_path = Path(args.db)
+    conn = connect(db_path, readonly=True)
+    try:
+        trace = explain_paper(conn, db_path, args.paper_id, profile_override=args.profile)
+    finally:
+        conn.close()
+    if args.json:
+        print(json.dumps(trace, ensure_ascii=False, indent=2))
+    else:
+        print(render_explain_markdown(trace))
+    return 0
+
+
+def cmd_score_dimension(args: argparse.Namespace) -> int:
+    conn = connect(args.db, readonly=False)
+    try:
+        ensure_schema(conn, with_fts=False)
+        conn.execute(
+            """INSERT OR REPLACE INTO paper_dimensions
+               (paper_id, framework_id, dim_key, dim_label, score, max_score, rationale, source_layer, updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            (
+                args.paper_id,
+                args.framework,
+                args.dim_key,
+                args.dim_label or args.dim_key,
+                float(args.score),
+                float(args.max_score),
+                args.rationale or "",
+                "manual",
+                now_iso(),
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    print(
+        f"Saved manual dimension score: {args.paper_id} [{args.framework}.{args.dim_key}] = "
+        f"{args.score}/{args.max_score}"
+    )
     return 0
 
 
@@ -296,6 +354,17 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 journal_group=args.journal_group or "",
                 oa_only=args.oa_only,
             )
+        elif args.crossref:
+            res = ingest_crossref(
+                conn,
+                args.crossref,
+                max_records=args.max_records,
+                year_min=args.year_min,
+                year_max=args.year_max,
+                issn=args.issn,
+                domain_tag=args.domain or "",
+                journal_group=args.journal_group or "",
+            )
         elif args.file:
             res = ingest_file(
                 conn,
@@ -304,7 +373,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 journal_group=args.journal_group or "",
             )
         else:
-            raise SystemExit("Provide either --openalex <query> or --file <path.bib|.csv|.json>")
+            raise SystemExit("Provide --openalex <query>, --crossref <query>, or --file <path.bib|.ris|.csv|.json|.jsonl>")
 
         if args.analyze and res.get("inserted", 0) > 0:
             res["analysis"] = run_batch_analysis(conn, db_path, rebuild_fts=True)
@@ -332,15 +401,16 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--version", action="version", version=f"paperlens {__version__}")
     sub = ap.add_subparsers(dest="command", required=True)
 
-    # ingest (OpenAlex API / BibTeX / CSV / JSON)
-    p_in = sub.add_parser("ingest", help="Ingest papers from OpenAlex API or local .bib/.csv/.json files")
+    # ingest (OpenAlex / Crossref API / BibTeX / RIS / CSV / JSON)
+    p_in = sub.add_parser("ingest", help="Ingest papers from OpenAlex/Crossref API or local .bib/.ris/.csv/.json files")
     p_in.add_argument("--db", required=True, help="Target SQLite database (created if missing)")
     p_in.add_argument("--openalex", default=None, help="OpenAlex search query string")
-    p_in.add_argument("--file", default=None, help="Local .bib, .csv, .json, or .jsonl file path")
-    p_in.add_argument("--max-records", type=int, default=50, help="Max OpenAlex records to fetch")
+    p_in.add_argument("--crossref", default=None, help="Crossref Works API search query string")
+    p_in.add_argument("--file", default=None, help="Local .bib, .ris, .csv, .json, or .jsonl file path")
+    p_in.add_argument("--max-records", type=int, default=50, help="Max API records to fetch")
     p_in.add_argument("--year-min", type=int, default=None)
     p_in.add_argument("--year-max", type=int, default=None)
-    p_in.add_argument("--issn", default=None, help="Filter OpenAlex by journal ISSN (e.g. 0925-7535)")
+    p_in.add_argument("--issn", default=None, help="Filter OpenAlex/Crossref by journal ISSN (e.g. 0925-7535)")
     p_in.add_argument("--domain", default="", help="Assign domain_tag to imported records")
     p_in.add_argument("--journal-group", default="", help="Assign journal_group label")
     p_in.add_argument("--oa-only", action="store_true", help="Only fetch Open Access records from OpenAlex")
@@ -353,14 +423,37 @@ def build_parser() -> argparse.ArgumentParser:
     p_prof.set_defaults(func=cmd_profiles)
 
     # analyze
-    p_an = sub.add_parser("analyze", help="Run non-destructive multi-domain analysis & build FTS5 index")
+    p_an = sub.add_parser("analyze", help="Run non-destructive multi-domain analysis, 6D scoring & FTS5 index")
     p_an.add_argument("--db", required=True, help="Path to SQLite database")
     p_an.add_argument("--profile", default=None, help="Force a specific profile ID")
     p_an.add_argument("--profiles-config", default=None, help="Optional JSON file extending routing hints or adding custom profiles")
     p_an.add_argument("--domain", default=None, help="Only analyze a specific domain_tag or journal_group substring")
     p_an.add_argument("--limit", type=int, default=None, help="Analyze only top N papers (for quick testing)")
+    p_an.add_argument("--explain", default=None, help="Explain rule provenance for a single paper_id or DOI without writing to DB")
+    p_an.add_argument("--json", action="store_true", help="Output --explain provenance as JSON")
     p_an.add_argument("--no-fts", action="store_true", help="Skip rebuilding FTS5 search index")
     p_an.set_defaults(func=cmd_analyze)
+
+    # explain (dedicated alias for analyze --explain)
+    p_exp = sub.add_parser("explain", help="Trace exact matched regex rules, section scopes & confidence for a single paper")
+    p_exp.add_argument("--db", required=True, help="Path to SQLite database")
+    p_exp.add_argument("paper_id", help="Exact paper_id, DOI, or substring")
+    p_exp.add_argument("--profile", default=None, help="Force a specific profile ID")
+    p_exp.add_argument("--profiles-config", default=None, help="Optional custom profiles JSON")
+    p_exp.add_argument("--json", action="store_true", help="Emit structured JSON trace instead of Markdown")
+    p_exp.set_defaults(func=cmd_explain)
+
+    # score-dimension (manual/custom rubric scores stored in paper_dimensions)
+    p_dim = sub.add_parser("score-dimension", help="Save a custom multi-dimension score into paper_dimensions (manual > auto)")
+    p_dim.add_argument("--db", required=True)
+    p_dim.add_argument("--paper-id", required=True)
+    p_dim.add_argument("--framework", default="custom_rubric", help="Rubric/framework identifier (e.g. paperlens_6d or custom_12d)")
+    p_dim.add_argument("--dim-key", required=True, help="Dimension key (e.g. empirical_validation)")
+    p_dim.add_argument("--dim-label", default="", help="Human-readable label for radar chart")
+    p_dim.add_argument("--score", type=float, required=True)
+    p_dim.add_argument("--max-score", type=float, default=5.0)
+    p_dim.add_argument("--rationale", default="")
+    p_dim.set_defaults(func=cmd_score_dimension)
 
     # search
     p_s = sub.add_parser("search", help="Hybrid FTS5 BM25 + faceted search")
