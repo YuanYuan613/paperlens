@@ -23,7 +23,7 @@ from .schema import (
 )
 from .sections import ParsedPaper, find_snippet, parse_document, strip_references
 
-ANALYZER_VERSION = "0.5.2"
+ANALYZER_VERSION = "0.6.0"
 
 STRONG_CLAIM_RE = re.compile(
     r"\b(proves?|guarantees?|eliminates?|solves? (?:the|all)|optimal solution|universally|always outperforms|first to solve|definitive proof)\b",
@@ -646,6 +646,10 @@ def run_batch_analysis(
         )
         fts_fulltext_indexed = int(fts_res.get("fulltext_indexed", 0))
 
+    # Populate compact L3 structural motif postings table for fast 100k-500k+ cross-disciplinary discovery
+    from .motifs import rebuild_discovery_motifs
+    motif_stats = rebuild_discovery_motifs(conn)
+
     elapsed = round(time.perf_counter() - t0, 2)
     run_id = f"run_{now_iso().replace(':', '').replace('-', '')}"
     conn.execute(
@@ -671,6 +675,7 @@ def run_batch_analysis(
         "elapsed_seconds": elapsed,
         "fts_rebuilt": rebuild_fts,
         "fts_fulltext_indexed": fts_fulltext_indexed,
+        "discovery_motif_postings": motif_stats.get("motif_postings", 0),
     }
 
 

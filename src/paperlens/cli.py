@@ -11,6 +11,7 @@ from .analyzer import explain_paper, rebuild_fts_index, render_explain_markdown,
 from .analytics import compute_corpus_analytics, render_analytics_markdown, save_analytics_outputs
 from .benchmark import benchmark_manuscript, render_benchmark_markdown
 from .dashboard import write_dashboard
+from .discover import backtest_discovery, render_discovery_markdown, run_discovery
 from .evaluate import evaluate_against_gold, render_evaluation_markdown
 from .exports import fetch_records_for_export, save_citation_export
 from .ingest import ingest_crossref, ingest_file, ingest_openalex, ingest_pdf_dir
@@ -492,6 +493,91 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_discover(args: argparse.Namespace) -> int:
+    db_path = Path(args.db)
+    if args.rebuild_motifs:
+        conn_w = connect(db_path, readonly=False)
+        try:
+            ensure_schema(conn_w, with_fts=False)
+            from .motifs import rebuild_discovery_motifs
+            mstats = rebuild_discovery_motifs(conn_w)
+            conn_w.commit()
+            if not args.json:
+                print(
+                    f"Rebuilt discovery_motifs index: {mstats['motif_postings']:,} postings across {mstats['papers_scanned']:,} papers.",
+                    file=sys.stderr,
+                )
+        finally:
+            conn_w.close()
+
+    conn = connect(db_path, readonly=True)
+    try:
+        if args.backtest:
+            res = backtest_discovery(
+                conn,
+                cutoff_year=int(args.as_of_year or 2020),
+                horizon_years=int(args.horizon_years),
+                target_profile=args.target_profile,
+                top_k=int(args.top_k),
+                max_candidates=int(args.max_candidates),
+                random_trials=int(args.random_trials),
+                seed=int(args.seed),
+                lang=args.lang,
+            )
+            if args.json:
+                out_str = json.dumps(res, ensure_ascii=False, indent=2)
+            else:
+                m = res["metrics"]
+                lines = [
+                    f"# PaperLens Historical Discovery Backtest (`year <= {res['cutoff_year']}` → `{res['future_window'][0]}–{res['future_window'][1]}`)",
+                    "",
+                    f"- **Target Profile**: `{res['target_profile']}` | **Historical Eligible**: {res['historical_eligible_rows']:,} | **Future Target Papers**: {res['future_target_rows']:,}",
+                    f"- **Opportunity Universe**: {res['opportunity_universe_size']} concepts | **Evaluated Top-K**: {res['evaluated_k']}",
+                    f"- **Precision@K**: **{m['precision_pct']}%** (95% Wilson CI: [{m['precision_ci95'][0]}–{m['precision_ci95'][1]}%], hits={m['adoption_hits']}/{res['evaluated_k']})",
+                    f"- **Random Baseline**: {round(m['random_baseline_precision']*100, 1)}% | **Lift**: `{m['lift_over_random']}` | **Randomization p**: `{m['randomization_p_value']}`",
+                    f"- **Replicated (≥2 papers)**: {m['replicated_hits']} | **L3/L4 Validated**: {m['validated_hits']} | **Median Lag**: {m['median_years_to_adoption']} yr",
+                    f"- **Elapsed**: {res['elapsed_ms']} ms",
+                    "",
+                    f"> {res['note']}",
+                    "",
+                    "| # | Source Method | Source Profile | Score | Pure Analogy | Adopted? | Future N | Lag (yr) |",
+                    "|---:|---|---|---:|:---:|:---:|---:|---:|",
+                ]
+                for idx, p in enumerate(res["predictions"], 1):
+                    lines.append(
+                        f"| {idx} | {p['source_method']} | `{p['source_profile']}` | {p['score']} | "
+                        f"{'Yes' if p['pure_structural_analogy'] else 'No'} | "
+                        f"{'YES' if p['adoption_hit'] else 'No'} | {p['future_papers_n']} | {p['years_to_adoption'] or '-'} |"
+                    )
+                out_str = "\n".join(lines) + "\n"
+        else:
+            excl = [x.strip() for x in (args.exclude_profiles or "").split(",") if x.strip()]
+            res = run_discovery(
+                conn,
+                query=args.query or "",
+                manuscript_path=args.manuscript,
+                target_profile=args.target_profile,
+                exclude_profiles=excl,
+                top_k=int(args.top_k),
+                max_candidates=int(args.max_candidates),
+                as_of_year=args.as_of_year,
+                pure_analogies_only=bool(args.pure_analogies_only),
+                lang=args.lang,
+            )
+            out_str = json.dumps(res, ensure_ascii=False, indent=2) if args.json else render_discovery_markdown(res)
+    finally:
+        conn.close()
+
+    if args.out:
+        out_p = Path(args.out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(out_str, encoding="utf-8")
+        print(f"Saved discovery report -> {out_p}")
+    else:
+        print(out_str)
+    return 0
+
+
 def cmd_profiles(args: argparse.Namespace) -> int:
     if getattr(args, "profiles_config", None):
         register_profile_overrides(args.profiles_config)
@@ -625,6 +711,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_s.add_argument("--limit", "-n", type=int, default=15)
     p_s.add_argument("--json", action="store_true")
     p_s.set_defaults(func=cmd_search)
+
+    # discover (L3 structural method-transfer, 5-level research gaps, frontier spillovers, evidence-chain & backtesting)
+    p_dis = sub.add_parser(
+        "discover",
+        help="L3 cross-disciplinary structural method-transfer, 5-level research gaps, evidence-chain radar & historical backtest",
+    )
+    p_dis.add_argument("--db", required=True, help="Path to SQLite database")
+    p_dis.add_argument("query", nargs="?", default="", help="Optional research question or problem description (EN or ZH)")
+    p_dis.add_argument("--manuscript", default=None, help="Optional local manuscript (.md/.txt) to extract structural problem motifs from")
+    p_dis.add_argument("--target-profile", default=None, help="Target domain profile ID (auto-routed if omitted)")
+    p_dis.add_argument("--exclude-profiles", default="", help="Comma-separated source profile IDs to exclude")
+    p_dis.add_argument("--top-k", type=int, default=8, help="Maximum transfer cards / gap rows per section")
+    p_dis.add_argument("--max-candidates", type=int, default=2500, help="Bounded candidate shortlist size (keeps 100k-500k+ corpora fast & low-RAM)")
+    p_dis.add_argument("--pure-analogies-only", action="store_true", help="Return only pure structural analogies (high motif overlap, low surface jargon overlap)")
+    p_dis.add_argument("--as-of-year", type=int, default=None, help="Leakage-free temporal cutoff (restrict to year <= cutoff, disables citations)")
+    p_dis.add_argument("--backtest", action="store_true", help="Run reproducible historical backtest predicting post-cutoff cross-disciplinary adoption")
+    p_dis.add_argument("--horizon-years", type=int, default=5, help="Future evaluation window length for --backtest (default: 5 years)")
+    p_dis.add_argument("--random-trials", type=int, default=300, help="Randomization trials for --backtest baseline")
+    p_dis.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed for --backtest")
+    p_dis.add_argument("--rebuild-motifs", action="store_true", help="Build/refresh `discovery_motifs` postings index before running")
+    p_dis.add_argument("--lang", choices=("en", "zh"), default="zh", help="Output language (zh or en)")
+    p_dis.add_argument("--json", action="store_true", help="Emit structured JSON instead of Markdown")
+    p_dis.add_argument("--out", "-o", default=None, help="Optional output file path (.md or .json)")
+    p_dis.set_defaults(func=cmd_discover)
 
     # report
     p_r = sub.add_parser("report", help="Generate cross-domain analytics, trends & gap report")

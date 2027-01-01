@@ -4,6 +4,21 @@ All notable changes to **PaperLens** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2027-01-02
+
+### Added
+- **L3 Cross-Disciplinary Structural Discovery & L4 Transfer Feasibility Engine (`motifs.py`, `discover.py`, `paperlens discover`)**:
+  - **L3 Structural Mechanism Fingerprinting (12 bilingual EN/ZH mathematical & mechanistic motifs)**: Matches abstract structural similarities across disciplines even with near-zero surface jargon overlap (e.g., hospital evacuation ↔ semiconductor blocking flowshop scheduling, OS priority aging, backpressure routing, CVaR tail-risk control, mechanism design, ecological network resilience). Exposes a dedicated **Pure Structural Analogies** channel.
+  - **L4 Five-Level Epistemic Research Gap Grading**: Strictly grades corpus gaps as `well_studied`, `emerging_exploration`, `adjacent_only`, `unobserved_in_corpus`, or `insufficient_evidence` (never fabricating "world-first" novelty claims from sparse or abstract-only corpora), alongside exact Fisher/Wilson validation-deficit matrices and dynamic cross-disciplinary frontier spillovers.
+  - **L4 Transfer Feasibility & Assumption-Conflict Guardrails (`F01–F08`)**: Flags source-vs-target assumption incompatibilities (e.g., preemption vs. non-interruptible life safety, mean-only efficiency vs. catastrophic tail risk, infinite buffers vs. finite capacity, aggregate throughput vs. subgroup fairness) with required engineering adaptations and a 4-step testable validation blueprint.
+  - **Positive Evidence-Chain & Reproducibility Self-Check Radar**: Transparently surfaces claim-vs-evidence tension clues for human review alongside high-rigor L3/L4 benchmark exemplars. Strictly stratifies `fulltext` vs. `abstract` scope so abstract-only papers are never penalized for unobservable full-text disclosures.
+  - **Leakage-Free Historical Backtesting (`--as-of-year`, `--backtest`)**: Restricts SQL/motif computations strictly to `year <= cutoff_year` with citation counts and later overrides disabled, and evaluates post-cutoff cross-disciplinary adoption (`Precision@K`, Wilson 95% CI, seeded randomization `Lift` & `p-value`). Verified invariant to appending future papers and citation spikes.
+  - **100k–500k+ Massive Corpus Scalability (`discovery_motifs` + SQL Pushdown + Bounded Shortlist)**: Uses precomputed compact motif postings, composite SQLite indexes, SQL `GROUP BY` pushdown, and bounded candidate shortlisting — benchmarked on 200,000 synthetic papers with **~7.2 MB peak Python RAM** and sub-second L3 transfer retrieval.
+- **Web Studio Discovery Panel (`web.py`)**:
+  - Added interactive section **"4. L3 Cross-Disciplinary Discovery, 5-Level Gaps & Evidence-Chain Radar"** plus `GET /api/discover` and `POST /api/discover/backtest` endpoints in `paperlens serve`.
+- **Windows 1-Click Local Studio Launchers (`scripts/Launch_PaperLens_Studio.bat`, `scripts/Launch_PaperLens_Studio.ps1`)**:
+  - Zero-CLI double-click launchers (also supporting drag-and-drop of any `.sqlite` file onto the `.bat` icon).
+
 ## [0.5.2] - 2027-01-02
 
 ### Fixed

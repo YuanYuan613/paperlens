@@ -1074,6 +1074,181 @@ class PaperLensTestSuite(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_v060_l3_pure_structural_analogy_zero_jargon_overlap(self):
+        """v0.6.0: Hospital evacuation query discovers semiconductor blocking flowshop via L3 motifs despite near-zero lexical overlap."""
+        from paperlens.discover import run_discovery
+        from paperlens.motifs import rebuild_discovery_motifs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "analogy.sqlite"
+            conn = connect(db_path)
+            try:
+                ensure_schema(conn, with_fts=True)
+                ts = now_iso()
+                papers = [
+                    # Target domain: hospital evacuation (Chinese/English terms, no semiconductor jargon)
+                    ("doi:10.1/hosp.1", "10.1/hosp.1", "Hospital ICU Evacuation Under Limited Beds", "A. Med", 2023, "Safety Science", "Safety Science", "safety_evacuation",
+                     "Critical patients cannot leave the ward until a receiving bed becomes available; fairness for vulnerable groups is essential.", 50, "safety_evacuation", "Agent-Based / Cellular Automata Simulation", 2, "Evacuation Time", "Balanced", 0),
+                    # Source domain 1: semiconductor blocking flowshop (zero hospital words, exact L3 capacity blocking + priority aging!)
+                    ("doi:10.1/semi.1", "10.1/semi.1", "Blocking Flowshop Scheduling With Finite Buffers and Priority Aging", "B. Fab", 2024, "IEEE TSM", "IEEE TSM", "engineering_energy_robotics",
+                     "A completed wafer job remains occupied on its machine whenever the finite downstream buffer is full; aging scheduling prevents low-priority job starvation.", 40, "engineering_energy_robotics", "Mathematical Optimization / Scheduling", 4, "Makespan", "Cautious", 1),
+                    # Source domain 2: financial CVaR tail-risk control (zero hospital words, exact L3 tail risk)
+                    ("doi:10.1/fin.1", "10.1/fin.1", "Distributionally Robust CVaR Control for Heavy-Tailed Portfolio Losses", "C. Fin", 2024, "Management Science", "Management Science", "math_stat_numerical",
+                     "Minimizes conditional value-at-risk (CVaR) and worst-case heavy-tail loss under stochastic uncertainty.", 65, "math_stat_numerical", "Mathematical Optimization / Scheduling", 4, "Tail Risk", "Cautious", 1),
+                    # Source domain 3: irrelevant paper (no shared motif, no shared words)
+                    ("doi:10.1/irr.1", "10.1/irr.1", "Aesthetic Symbolism in Renaissance Oil Painting", "D. Art", 2022, "Art History", "Art History", "philosophy_ethics",
+                     "Analyzes pigment brushwork and iconographic motifs in fifteenth century portraiture.", 10, "philosophy_ethics", "Normative / Philosophical Analysis", 1, "Interpretation", "Balanced", 0),
+                ]
+                for pid, doi, title, auth, yr, jn, jg, dom, abs_t, cites, prof, meth, tier, out, claim, code in papers:
+                    conn.execute(
+                        "INSERT INTO papers (paper_id,doi,title,authors,year,journal,journal_group,domain_tag,abstract,cited_by_count,fulltext_source,imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (pid, doi, title, auth, yr, jn, jg, dom, abs_t, cites, "none", ts),
+                    )
+                    conn.execute(
+                        "INSERT INTO paper_analyses (paper_id,profile_id,analyzer_version,evidence_scope,method_primary,method_tags_json,validation_tier,validation_label,validation_evidence,primary_outcome,theoretical_lens,causal_or_design,sensitivity_rigor,open_science_tier,code_repo_detected,code_urls_json,ethics_irb_detected,limitations_json,claim_calibration,domain_metrics_json,evidence_snippets_json,confidence,source_layer,analyzed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (pid, prof, "0.6.0", "abstract", meth, "[]", tier, f"L{tier}", "", out, "", "", "Sensitivity", "Public Code" if code else "None", code, "[]", 0, '["lim"]', claim, "{}", "{}", 0.85, "auto", ts),
+                    )
+                rebuild_discovery_motifs(conn)
+                conn.commit()
+
+                res = run_discovery(
+                    conn,
+                    query="如何在人员、转运设备和接收能力有限的情况下，提高医院危重患者的疏散效率，同时兼顾公平性与极端尾部风险？",
+                    target_profile="safety_evacuation",
+                    top_k=5,
+                    lang="zh",
+                )
+                cards = res["transfers"]["transfer_cards"]
+                self.assertGreaterEqual(len(cards), 2)
+                source_profs = {c["source_profile"] for c in cards}
+                self.assertIn("engineering_energy_robotics", source_profs)
+                self.assertIn("math_stat_numerical", source_profs)
+                self.assertNotIn("philosophy_ethics", source_profs)
+                # Confirm pure structural analogy flag triggers despite zero lexical overlap between Chinese query & English semiconductor/finance papers
+                self.assertTrue(any(c["pure_structural_analogy"] for c in cards))
+                # Confirm L4 assumption-conflict feasibility block is present
+                self.assertIn("validation_blueprint", cards[0]["feasibility"])
+                self.assertEqual(cards[0]["gap_grade"], "insufficient_evidence")  # tiny target_n=1 MUST NOT claim world-first gap!
+            finally:
+                conn.close()
+
+    def test_v060_historical_cutoff_future_data_invariance_and_backtest(self):
+        """v0.6.0 P0 Regression: Appending future (2021-2026) papers + huge citations MUST NOT alter `as_of_year=2020` predictions."""
+        from paperlens.discover import backtest_discovery, run_discovery
+        from paperlens.motifs import rebuild_discovery_motifs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "temporal.sqlite"
+            conn = connect(db_path)
+            try:
+                ensure_schema(conn, with_fts=True)
+                ts = now_iso()
+                # Pre-2021 corpus: safety_evacuation uses ABM; ai_cs_systems has RL with blocking/fairness motifs
+                pre_papers = [
+                    ("doi:10.2/s.1", "safety_evacuation", 2018, "Hospital evacuation capacity bottleneck simulation", "Finite receiving capacity causes ward congestion during evacuation.", "Agent-Based / Cellular Automata Simulation", 2, 10),
+                    ("doi:10.2/s.2", "safety_evacuation", 2019, "Emergency triage fairness under limited beds", "Vulnerable patient priority scheduling with limited beds.", "Agent-Based / Cellular Automata Simulation", 2, 12),
+                    ("doi:10.2/rl.1", "ai_cs_systems", 2019, "Backpressure routing and reinforcement learning with finite buffers", "Buffer blocking and priority aging prevent starvation under congestion.", "Reinforcement Learning", 4, 25),
+                    ("doi:10.2/opt.1", "math_stat_numerical", 2020, "CVaR distributionally robust flowshop scheduling", "Conditional value-at-risk minimizes worst-case tail delay under finite capacity.", "Mathematical Optimization / Scheduling", 4, 15),
+                ]
+                for pid, prof, yr, title, abs_t, meth, tier, cites in pre_papers:
+                    conn.execute(
+                        "INSERT INTO papers (paper_id,doi,title,authors,year,journal,journal_group,domain_tag,abstract,cited_by_count,fulltext_source,imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (pid, pid.replace("doi:", ""), title, "A. Hist", yr, "J", "J", prof, abs_t, cites, "none", ts),
+                    )
+                    conn.execute(
+                        "INSERT INTO paper_analyses (paper_id,profile_id,analyzer_version,evidence_scope,method_primary,method_tags_json,validation_tier,validation_label,validation_evidence,primary_outcome,theoretical_lens,causal_or_design,sensitivity_rigor,open_science_tier,code_repo_detected,code_urls_json,ethics_irb_detected,limitations_json,claim_calibration,domain_metrics_json,evidence_snippets_json,confidence,source_layer,analyzed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (pid, prof, "0.6.0", "abstract", meth, "[]", tier, f"L{tier}", "", "Efficiency", "", "", "Sensitivity", "Public Code", 1, "[]", 0, "[]", "Balanced", "{}", "{}", 0.8, "auto", ts),
+                    )
+                rebuild_discovery_motifs(conn)
+                conn.commit()
+
+                before = run_discovery(conn, query="finite receiving capacity blocking fairness", target_profile="safety_evacuation", as_of_year=2020, top_k=5)
+
+                # Now append 2022-2025 future papers (including RL adoption in safety_evacuation) + massive citation spikes
+                future_papers = [
+                    ("doi:10.2/fut.1", "safety_evacuation", 2023, "Reinforcement learning for hospital evacuation under congestion", "Uses RL to adaptively route critical patients.", "Reinforcement Learning", 3, 9999),
+                    ("doi:10.2/fut.2", "ai_cs_systems", 2024, "Next-gen blocking buffer transformer scheduling", "Massive new blocking buffer method with huge citations.", "Deep Learning", 4, 88888),
+                ]
+                for pid, prof, yr, title, abs_t, meth, tier, cites in future_papers:
+                    conn.execute(
+                        "INSERT INTO papers (paper_id,doi,title,authors,year,journal,journal_group,domain_tag,abstract,cited_by_count,fulltext_source,imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (pid, pid.replace("doi:", ""), title, "B. Fut", yr, "J", "J", prof, abs_t, cites, "none", ts),
+                    )
+                    conn.execute(
+                        "INSERT INTO paper_analyses (paper_id,profile_id,analyzer_version,evidence_scope,method_primary,method_tags_json,validation_tier,validation_label,validation_evidence,primary_outcome,theoretical_lens,causal_or_design,sensitivity_rigor,open_science_tier,code_repo_detected,code_urls_json,ethics_irb_detected,limitations_json,claim_calibration,domain_metrics_json,evidence_snippets_json,confidence,source_layer,analyzed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (pid, prof, "0.6.0", "abstract", meth, "[]", tier, f"L{tier}", "", "Efficiency", "", "", "Sensitivity", "Public Code", 1, "[]", 0, "[]", "Balanced", "{}", "{}", 0.9, "auto", ts),
+                    )
+                # Also simulate cumulative citation growth on pre-2021 papers
+                conn.execute("UPDATE papers SET cited_by_count = cited_by_count + 50000 WHERE year <= 2020")
+                rebuild_discovery_motifs(conn)
+                conn.commit()
+
+                after = run_discovery(conn, query="finite receiving capacity blocking fairness", target_profile="safety_evacuation", as_of_year=2020, top_k=5)
+
+                # Strict future-data invariance: scores, cards, gaps, and temporal counts MUST be identical!
+                self.assertEqual(before["scale_metadata"]["temporal_eligible_rows"], after["scale_metadata"]["temporal_eligible_rows"])
+                self.assertFalse(after["scale_metadata"]["citation_component_enabled"])
+                self.assertEqual(
+                    [(c["source_profile"], c["method_concept_id"], c["score"], c["gap_grade"]) for c in before["transfers"]["transfer_cards"]],
+                    [(c["source_profile"], c["method_concept_id"], c["score"], c["gap_grade"]) for c in after["transfers"]["transfer_cards"]],
+                )
+
+                # Backtest must detect the 2023 RL adoption hit!
+                bt = backtest_discovery(conn, cutoff_year=2020, horizon_years=5, target_profile="safety_evacuation", top_k=5, random_trials=50, seed=42)
+                self.assertGreaterEqual(bt["metrics"]["adoption_hits"], 1)
+                self.assertGreaterEqual(bt["metrics"]["validated_hits"], 1)
+            finally:
+                conn.close()
+
+    def test_v060_web_studio_discover_endpoint_and_evidence_stratification(self):
+        """v0.6.0: Web Studio `/api/discover` works end-to-end and never penalizes abstract-only papers for fulltext-only traits."""
+        import threading
+        import urllib.request
+        from paperlens.web import create_server
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "studio_disc.sqlite"
+            conn = connect(db_path)
+            try:
+                ensure_schema(conn, with_fts=True)
+                ts = now_iso()
+                # Abstract-only balanced paper (no code repo, no limitations — MUST NOT be flagged!)
+                conn.execute(
+                    "INSERT INTO papers (paper_id,doi,title,authors,year,journal,journal_group,domain_tag,abstract,cited_by_count,fulltext_source,imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    ("doi:10.3/ab.1", "10.3/ab.1", "Balanced Abstract Simulation Paper", "A. Ab", 2025, "Safety Science", "Safety Science", "safety_evacuation", "Exploratory simulation study of evacuation flows.", 5, "none", ts),
+                )
+                conn.execute(
+                    "INSERT INTO paper_analyses (paper_id,profile_id,analyzer_version,evidence_scope,method_primary,method_tags_json,validation_tier,validation_label,validation_evidence,primary_outcome,theoretical_lens,causal_or_design,sensitivity_rigor,open_science_tier,code_repo_detected,code_urls_json,ethics_irb_detected,limitations_json,claim_calibration,domain_metrics_json,evidence_snippets_json,confidence,source_layer,analyzed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    ("doi:10.3/ab.1", "safety_evacuation", "0.6.0", "abstract", "Agent-Based Simulation", "[]", 1, "L1", "", "Evacuation Time", "", "", "None", "None", 0, "[]", 0, "[]", "Balanced", "{}", "{}", 0.6, "auto", ts),
+                )
+                # Fulltext paper with strong claim + L0 + no code + no limitations -> MUST be flagged as screening clue
+                conn.execute(
+                    "INSERT INTO papers (paper_id,doi,title,authors,year,journal,journal_group,domain_tag,abstract,cited_by_count,fulltext_source,imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    ("doi:10.3/ft.1", "10.3/ft.1", "Universally Optimal Evacuation Solver Without Validation", "B. Strong", 2025, "Safety Science", "Safety Science", "safety_evacuation", "Proves universally optimal solution for all hospitals.", 10, "local_pdf", ts),
+                )
+                conn.execute(
+                    "INSERT INTO paper_analyses (paper_id,profile_id,analyzer_version,evidence_scope,method_primary,method_tags_json,validation_tier,validation_label,validation_evidence,primary_outcome,theoretical_lens,causal_or_design,sensitivity_rigor,open_science_tier,code_repo_detected,code_urls_json,ethics_irb_detected,limitations_json,claim_calibration,domain_metrics_json,evidence_snippets_json,confidence,source_layer,analyzed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    ("doi:10.3/ft.1", "safety_evacuation", "0.6.0", "fulltext", "Mathematical Optimization", "[]", 0, "L0", "", "Evacuation Time", "", "", "None", "None", 0, "[]", 0, "[]", "Strong / Overclaimed", "{}", "{}", 0.85, "auto", ts),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+            srv = create_server(db_path, host="127.0.0.1", port=0, lang="zh")
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/discover?lang=zh&target_profile=safety_evacuation", timeout=5) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    clues = data["evidence"]["screening_clues"]
+                    clue_ids = [c["paper_id"] for c in clues]
+                    self.assertIn("doi:10.3/ft.1", clue_ids)
+                    self.assertNotIn("doi:10.3/ab.1", clue_ids)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

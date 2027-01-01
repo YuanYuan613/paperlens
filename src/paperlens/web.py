@@ -27,6 +27,7 @@ from typing import Any
 from . import __version__
 from .analyzer import explain_paper, rebuild_fts_index, run_batch_analysis
 from .dashboard import build_dashboard_html
+from .discover import backtest_discovery, run_discovery
 from .ingest import (
     _extract_pdf_metadata_and_text,
     _fetch_crossref_by_doi,
@@ -392,6 +393,29 @@ details.raw-json {{ margin-top: 6px; }}
 details.raw-json summary {{ cursor: pointer; font-size: 12px; color: var(--muted); user-select: none; }}
 .pill-ok {{ color: var(--ok); font-size: 12px; }}
 .pill-warn {{ color: var(--warn); font-size: 12px; }}
+.disc-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-top: 12px; }}
+.disc-card {{
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+  display: flex; flex-direction: column; gap: 8px;
+}}
+.disc-card.pure {{ border-color: rgba(56, 189, 248, 0.55); box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.18) inset; }}
+.disc-card h3 {{ margin: 0; font-size: 14px; color: #f8fafc; line-height: 1.35; }}
+.disc-sub {{ font-size: 12px; color: var(--muted); line-height: 1.45; }}
+.badge.pure {{ border-color: rgba(56, 189, 248, 0.55); color: var(--accent); background: rgba(56, 189, 248, 0.1); }}
+.badge.warn {{ border-color: rgba(251, 191, 36, 0.5); color: var(--warn); }}
+.badge.err {{ border-color: rgba(251, 113, 133, 0.55); color: var(--err); }}
+.disc-tbl {{ width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }}
+.disc-tbl th, .disc-tbl td {{ border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }}
+.disc-tbl th {{ color: var(--muted); font-weight: 600; }}
+.disc-anchor {{
+  background: rgba(7, 12, 23, 0.65); border-left: 3px solid var(--accent-2); border-radius: 6px;
+  padding: 7px 9px; font-size: 12px; line-height: 1.45;
+}}
+.disc-box {{
+  background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border); border-radius: 10px;
+  padding: 12px 14px; margin-top: 12px;
+}}
+.disc-box h3 {{ margin: 0 0 8px; font-size: 13.5px; color: var(--accent); }}
 </style>
 </head>
 <body>
@@ -476,6 +500,27 @@ details.raw-json summary {{ cursor: pointer; font-size: 12px; color: var(--muted
     </div>
     <div class="results" id="results"></div>
   </div>
+
+  <div class="card" style="margin-top:16px">
+    <h2>
+      <span data-i18n="disc_hdr">4. 跨学科 L3 结构发现、5 级研究空白与证据链自检雷达</span>
+      <span id="discMeta" style="font-size:12px;color:var(--muted)"></span>
+    </h2>
+    <div class="row">
+      <input type="text" id="discQuery" placeholder="输入你的研究问题（中英文均可），例如：如何在人员、转运设备和接收能力有限的情况下提高危重患者疏散效率并兼顾公平性？" onkeydown="if(event.key==='Enter') runDiscover()" />
+    </div>
+    <div class="row">
+      <select id="discTargetProfile">
+        <option value="">自动识别目标学科画像（Auto Target）</option>
+      </select>
+      <input type="number" id="discAsOfYear" placeholder="历史回溯年份 (如 2020)" min="1950" max="2030" style="width:190px" />
+      <label class="chk"><input type="checkbox" id="chkPureOnly" /> <span data-i18n="chk_pure">仅看纯结构类比灵感</span></label>
+      <button class="btn primary" id="discBtn" onclick="runDiscover()" data-i18n="btn_disc">🧭 生成跨学科发现报告</button>
+    </div>
+    <div id="discOut" style="margin-top:10px;color:var(--muted);font-size:13px">
+      点击“生成跨学科发现报告”，即可基于当前 SQLite 语料发现 L3 数学结构相似的跨学科高验证方法、5 级研究空白、假设冲突清单与证据链自检线索。
+    </div>
+  </div>
 </div>
 
 <div class="modal-bg" id="modalBg" onclick="if(event.target===this) closeModal()">
@@ -503,6 +548,8 @@ const I18N = {{
     method_note: "注：自动生成的验证等级（L0–L4）与 6 维评分是可追溯的辅助筛查与待核验指标，每条结果均可点击“规则溯源”查看原文证据片段，并支持人工覆盖（manual > auto）。",
     search_hdr: "3. 毫秒级全文检索（标题 + 摘要 + PDF 正文）",
     chk_ft_only: "仅含全文", chk_code_only: "仅开源代码", btn_search: "🔍 检索",
+    disc_hdr: "4. 跨学科 L3 结构发现、5 级研究空白与证据链自检雷达",
+    chk_pure: "仅看纯结构类比灵感", btn_disc: "🧭 生成跨学科发现报告",
     dash_btn: "📊 打开完整离线交互看板", explain_btn: "规则溯源",
   }},
   en: {{
@@ -517,6 +564,8 @@ const I18N = {{
     method_note: "Note: Automated validation tiers (L0–L4) and 6D scores are traceable screening indicators for human review. Click 'Explain' on any hit to inspect exact matched rules and text snippets.",
     search_hdr: "3. Instant Full-Text Search (Title + Abstract + PDF Body)",
     chk_ft_only: "Fulltext only", chk_code_only: "Open-code only", btn_search: "🔍 Search",
+    disc_hdr: "4. L3 Cross-Disciplinary Discovery, 5-Level Gaps & Evidence-Chain Radar",
+    chk_pure: "Pure structural analogies only", btn_disc: "🧭 Run Discovery Engine",
     dash_btn: "📊 Open Full Offline Dashboard", explain_btn: "Explain",
   }}
 }};
@@ -559,12 +608,17 @@ async function refreshStatus() {{
   document.getElementById("dbPathLabel").textContent = "Local DB: " + d.db_path + " · v" + d.version;
 
   const sel = document.getElementById("profileSelect");
+  const dsel = document.getElementById("discTargetProfile");
   if (sel.options.length <= 1 && d.available_profiles) {{
     d.available_profiles.forEach(p => {{
       const opt = document.createElement("option");
       opt.value = p.id;
       opt.textContent = p.id + " — " + p.name;
       sel.appendChild(opt);
+      if (dsel) {{
+        const opt2 = opt.cloneNode(true);
+        dsel.appendChild(opt2);
+      }}
     }});
   }}
 }}
@@ -770,6 +824,100 @@ function closeModal() {{ document.getElementById("modalBg").classList.remove("op
 function openDashboard() {{ window.open("/dashboard?lang=" + LANG, "_blank"); }}
 function downloadDashboard() {{ window.location.href = "/dashboard?lang=" + LANG + "&download=1"; }}
 
+async function runDiscover() {{
+  const btn = document.getElementById("discBtn");
+  const out = document.getElementById("discOut");
+  const meta = document.getElementById("discMeta");
+  const q = document.getElementById("discQuery").value.trim();
+  const tp = document.getElementById("discTargetProfile").value;
+  const yr = document.getElementById("discAsOfYear").value.trim();
+  const pure = document.getElementById("chkPureOnly").checked ? "1" : "0";
+  btn.disabled = true;
+  out.innerHTML = LANG === "zh" ? "正在执行 L3 数学结构匹配、5 级空白分级与证据链自检..." : "Running L3 structural discovery, 5-level gap grading & evidence-chain screening...";
+  try {{
+    let url = "/api/discover?q=" + encodeURIComponent(q) + "&lang=" + LANG + "&pure_only=" + pure + "&top_k=8";
+    if (tp) url += "&target_profile=" + encodeURIComponent(tp);
+    if (yr) url += "&as_of_year=" + encodeURIComponent(yr);
+    const r = await fetch(url);
+    const d = await r.json();
+    if (d.error) {{ out.textContent = "Error: " + d.error; return; }}
+    const sm = d.scale_metadata || {{}};
+    meta.textContent = `${{sm.temporal_eligible_rows || 0}}/${{sm.total_corpus_rows || 0}} papers · shortlist ${{sm.candidate_pool_size || 0}} (${{sm.retrieval_mode || "-"}}) · ${{sm.elapsed_ms || 0}} ms`;
+    out.innerHTML = renderDiscoveryHtml(d);
+  }} finally {{
+    btn.disabled = false;
+  }}
+}}
+
+function renderDiscoveryHtml(d) {{
+  const isZh = LANG === "zh";
+  const tr = d.transfers || {{}};
+  const gaps = d.gaps || {{}};
+  const fr = d.frontiers || {{}};
+  const ev = d.evidence || {{}};
+
+  const motifsHtml = (tr.query_motifs || []).length
+    ? `<div class="badges" style="margin-bottom:10px">${{(tr.query_motifs || []).map(m => `<span class="badge pure">🧩 ${{escHtml(m.label)}} (${{m.weight}})</span>`).join("")}}</div>`
+    : "";
+
+  const cards = tr.transfer_cards || [];
+  const cardsHtml = cards.length
+    ? `<div class="disc-grid">${{cards.map(c => {{
+        const feas = c.feasibility || {{}};
+        const fClass = feas.status === "blocked_as_stated" ? "err" : (feas.status === "conditional" ? "warn" : "ft");
+        const conflicts = (feas.assumption_conflicts || []).slice(0, 2).map(cf => `<li><strong>[${{escHtml(cf.rule_id)}}]</strong> ${{escHtml(cf.source_assumption)}} ↔ ${{escHtml(cf.target_constraint)}}</li>`).join("");
+        const anchors = (c.anchors || []).slice(0, 2).map(a => `<div class="disc-anchor"><strong>[L${{a.validation_tier}} | ${{a.year || "----"}}]</strong> ${{escHtml(a.title)}} <span style="color:var(--muted)">(${{escHtml(a.journal || "-")}})</span>${{a.evidence_snippet ? `<div style="color:var(--muted);margin-top:3px">“${{escHtml(a.evidence_snippet)}}”</div>` : ""}}</div>`).join("");
+        return `
+          <div class="disc-card ${{c.pure_structural_analogy ? "pure" : ""}}">
+            <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+              <h3>${{escHtml(c.source_method)}}</h3>
+              <span class="badge tier">${{c.score}}</span>
+            </div>
+            <div class="badges">
+              <span class="badge">${{isZh ? "来源" : "From"}}: ${{escHtml(c.source_profile)}}</span>
+              ${{c.pure_structural_analogy ? `<span class="badge pure">${{isZh ? "纯结构类比" : "Pure Analogy"}}</span>` : ""}}
+              <span class="badge">${{escHtml(c.gap_grade_label || c.gap_grade)}}</span>
+              <span class="badge ${{fClass}}">${{escHtml(feas.status || "-")}}</span>
+            </div>
+            ${{(c.shared_motifs || []).length ? `<div class="disc-sub"><strong>${{isZh ? "共享数学结构" : "Shared Motifs"}}:</strong> ${{c.shared_motifs.map(m => escHtml(m.label)).join(" · ")}}</div>` : ""}}
+            ${{conflicts ? `<ul style="margin:2px 0 2px 16px;padding:0;font-size:12px;color:#fcd34d">${{conflicts}}</ul>` : ""}}
+            ${{anchors}}
+          </div>`;
+      }}).join("")}}</div>`
+    : `<div class="disc-sub">${{isZh ? "当前语料暂未发现跨学科方法迁移卡片（尝试导入更多学科文献或输入具体研究问题）。" : "No cross-disciplinary transfer cards matched yet."}}</div>`;
+
+  const cpg = gaps.cross_profile_method_gaps || [];
+  const gapsTbl = cpg.length
+    ? `<table class="disc-tbl"><thead><tr><th>${{isZh ? "跨学科方法概念" : "Method Concept"}}</th><th>${{isZh ? "5级空白分级" : "Epistemic Grade"}}</th><th>${{isZh ? "目标学科 N" : "Target N"}}</th><th>${{isZh ? "相邻学科 N (L3/L4)" : "Adjacent N (L3/L4)"}}</th><th>${{isZh ? "机会分" : "Opp Score"}}</th></tr></thead><tbody>${{
+        cpg.slice(0, 6).map(g => `<tr><td>${{escHtml(g.method_label)}}</td><td><span class="badge">${{escHtml(g.grade_label)}}</span></td><td>${{g.direct_target_n}}</td><td>${{g.adjacent_total_n}} (${{g.adjacent_l34_n}} / ${{g.adjacent_l34_pct}}%)</td><td><strong>${{g.opportunity_score}}</strong></td></tr>`).join("")
+      }}</tbody></table>`
+    : `<div class="disc-sub">${{isZh ? "当前语料规模尚不足以生成跨学科方法空白矩阵。" : "Not enough multi-profile coverage for cross-discipline gap matrix."}}</div>`;
+
+  const clues = ev.screening_clues || [];
+  const evSummary = ev.summary || {{}};
+  const cluesHtml = clues.length
+    ? clues.slice(0, 5).map(cl => `<div class="disc-anchor" style="margin-top:6px"><span class="badge ${{cl.severity === "high" ? "err" : "warn"}}">${{cl.severity.toUpperCase()}} · ${{cl.evidence_scope}} · L${{cl.validation_tier}}</span> <strong>${{escHtml(cl.title)}}</strong> (${{cl.year || "----"}})<div style="color:#cbd5e1;margin-top:3px">${{cl.tension_signals.map(escHtml).join("；")}}</div></div>`).join("")
+    : `<div class="disc-sub">${{isZh ? "未检测到高张力证据链线索。" : "No high-tension evidence-chain clues detected."}}</div>`;
+
+  return `
+    ${{motifsHtml}}
+    <div class="disc-box">
+      <h3>${{isZh ? "1. 跨学科 L3 结构方法迁移灵感卡（含假设冲突护栏）" : "1. Cross-Disciplinary L3 Method-Transfer Cards (with Assumption Guardrails)"}}</h3>
+      ${{cardsHtml}}
+    </div>
+    <div class="disc-box">
+      <h3>${{isZh ? "2. 5 级研究空白矩阵（目标学科: " + escHtml(d.target_profile || "-") + "）" : "2. Five-Level Epistemic Research Gaps (Target: " + escHtml(d.target_profile || "-") + ")"}}</h3>
+      <div class="disc-sub">${{escHtml(gaps.epistemic_disclaimer || "")}}</div>
+      ${{gapsTbl}}
+    </div>
+    <div class="disc-box">
+      <h3>${{isZh ? "3. 证据链与可复现性自检雷达（仅人工复核线索）" : "3. Evidence-Chain & Reproducibility Screening Radar (Human Review Only)"}}</h3>
+      <div class="disc-sub">${{escHtml(ev.integrity_disclaimer || "")}} · Eligible: ${{evSummary.total_eligible || 0}} (FT: ${{evSummary.fulltext_eligible || 0}}) · High-Rigor FT Exemplars: ${{evSummary.high_rigor_fulltext_exemplars || 0}}</div>
+      ${{cluesHtml}}
+    </div>
+  `;
+}}
+
 applyLang();
 refreshStatus().then(runSearch);
 </script>
@@ -897,6 +1045,32 @@ def create_server(
                     self._send_json(trace)
                     return
 
+                if parsed.path == "/api/discover":
+                    q = (qs.get("q") or [""])[0]
+                    tp = (qs.get("target_profile") or [""])[0] or None
+                    req_lang = (qs.get("lang") or [default_lang])[0]
+                    pure_only = (qs.get("pure_only") or ["0"])[0] == "1"
+                    top_k = min(30, max(1, int((qs.get("top_k") or ["8"])[0])))
+                    max_cand = min(10000, max(200, int((qs.get("max_candidates") or ["2500"])[0])))
+                    as_of_raw = (qs.get("as_of_year") or [""])[0].strip()
+                    as_of_yr = int(as_of_raw) if as_of_raw.isdigit() else None
+                    conn = connect(resolved_db, readonly=True)
+                    try:
+                        res = run_discovery(
+                            conn,
+                            query=q,
+                            target_profile=tp,
+                            top_k=top_k,
+                            max_candidates=max_cand,
+                            as_of_year=as_of_yr,
+                            pure_analogies_only=pure_only,
+                            lang="en" if req_lang == "en" else "zh",
+                        )
+                    finally:
+                        conn.close()
+                    self._send_json(res)
+                    return
+
                 if parsed.path == "/dashboard":
                     req_lang = (qs.get("lang") or [default_lang])[0]
                     download = (qs.get("download") or ["0"])[0] == "1"
@@ -987,6 +1161,31 @@ def create_server(
                         finally:
                             conn.close()
                     self._send_json(details)
+                    return
+
+                if parsed.path == "/api/discover/backtest":
+                    cutoff = int(body.get("cutoff_year") or 2020)
+                    horizon = min(15, max(1, int(body.get("horizon_years") or 5)))
+                    tp = body.get("target_profile") or None
+                    top_k = min(30, max(1, int(body.get("top_k") or 10)))
+                    trials = min(1000, max(20, int(body.get("random_trials") or 200)))
+                    seed = int(body.get("seed") or 42)
+                    req_lang = "en" if body.get("lang") == "en" else "zh"
+                    conn = connect(resolved_db, readonly=True)
+                    try:
+                        bt = backtest_discovery(
+                            conn,
+                            cutoff_year=cutoff,
+                            horizon_years=horizon,
+                            target_profile=tp,
+                            top_k=top_k,
+                            random_trials=trials,
+                            seed=seed,
+                            lang=req_lang,
+                        )
+                    finally:
+                        conn.close()
+                    self._send_json(bt)
                     return
 
                 self._send_json({"error": f"Not found: {parsed.path}"}, status=HTTPStatus.NOT_FOUND)

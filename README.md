@@ -48,7 +48,14 @@ Most literature tools stop at PDF storage or send unpublished drafts to external
 
 ---
 
-## Feature Overview (v0.5.2)
+## Feature Overview (v0.6.0)
+
+- **NEW in v0.6.0 — Cross-Disciplinary L3 Discovery, 5-Level Gaps, Evidence-Chain Radar & Historical Backtesting (`paperlens discover` + Web Studio)**:
+  - **L3 Structural Mechanism Matching (`motifs.py`)**: Connects problems across disciplines with near-zero surface vocabulary overlap (e.g., clinical evacuation ↔ blocking flowshop scheduling, OS aging scheduling, backpressure routing, CVaR tail-risk control) via 12 bilingual mathematical/mechanistic motifs and precomputed `discovery_motifs` postings.
+  - **L4 Five-Level Epistemic Gap Grading & Assumption-Conflict Guardrails**: Grades gaps honestly (`Well-Studied`, `Early Exploration`, `Adjacent-Domain Precedent Only`, `Unobserved in Current Corpus`, `Insufficient Evidence to Judge`) and flags source-vs-target assumption conflicts with concrete adaptation & validation checklists.
+  - **Evidence-Chain Self-Check & Leakage-Free Backtesting**: Surfaces claim-vs-evidence review clues (stratified by `fulltext` vs. `abstract` scope) and supports `--as-of-year 2020 --backtest` reproducible predictive validation.
+  - **Massive-Scale Bounded Memory**: SQL pushdown + dual-channel bounded shortlisting scales cleanly to 100k–500k+ SQLite libraries (~7 MB peak Python RAM on 200k-paper stress tests).
+  - **Windows 1-Click Launcher**: Double-click `scripts/Launch_PaperLens_Studio.bat` (or drag any `.sqlite` DB onto it) to launch PaperLens Studio with zero CLI commands.
 
 | Command | Scientific Capability |
 |---|---|

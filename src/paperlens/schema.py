@@ -108,6 +108,28 @@ CREATE TABLE IF NOT EXISTS paper_analyses (
 CREATE INDEX IF NOT EXISTS idx_analyses_profile ON paper_analyses(profile_id);
 CREATE INDEX IF NOT EXISTS idx_analyses_method ON paper_analyses(method_primary);
 CREATE INDEX IF NOT EXISTS idx_analyses_tier ON paper_analyses(validation_tier);
+CREATE INDEX IF NOT EXISTS idx_analyses_profile_method ON paper_analyses(profile_id, method_primary);
+CREATE INDEX IF NOT EXISTS idx_analyses_profile_tier ON paper_analyses(profile_id, validation_tier);
+CREATE INDEX IF NOT EXISTS idx_analyses_claim_tier ON paper_analyses(claim_calibration, validation_tier);
+CREATE INDEX IF NOT EXISTS idx_analyses_tier_code ON paper_analyses(validation_tier DESC, code_repo_detected DESC, paper_id);
+
+-- Compact structural motif postings table for O(log N) L3 cross-disciplinary retrieval at 100k-500k+ scale
+CREATE TABLE IF NOT EXISTS discovery_motifs (
+    paper_id TEXT NOT NULL REFERENCES papers(paper_id) ON DELETE CASCADE,
+    motif_key TEXT NOT NULL,
+    strength INTEGER NOT NULL,
+    role_mask INTEGER NOT NULL DEFAULT 0,
+    profile_id TEXT NOT NULL,
+    year INTEGER,
+    validation_tier INTEGER DEFAULT 0,
+    PRIMARY KEY (paper_id, motif_key)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_dm_anchor
+ON discovery_motifs(motif_key, profile_id, validation_tier DESC, strength DESC, paper_id);
+
+CREATE INDEX IF NOT EXISTS idx_dm_history
+ON discovery_motifs(motif_key, profile_id, year, validation_tier DESC, strength DESC, paper_id);
 
 -- Optional manual overrides that always take precedence over automated labels
 CREATE TABLE IF NOT EXISTS manual_overrides (
