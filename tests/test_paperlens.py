@@ -902,6 +902,178 @@ class PaperLensTestSuite(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_v052_same_title_different_doi_or_authors_never_false_merge(self):
+        """v0.5.2 Fix 1: Identical titles with conflicting DOIs, years, or authors must stay separate."""
+        from paperlens.ingest import _upsert_paper
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "conflict.sqlite"
+            conn = connect(db_path)
+            try:
+                ensure_schema(conn, with_fts=True)
+                shared_title = "A Systematic Study of Resilience in Complex Urban Infrastructure Networks"
+
+                s1 = _upsert_paper(conn, {
+                    "doi": "10.1000/paper.one.2020",
+                    "title": shared_title,
+                    "authors": "Alice Smith; Bob Jones",
+                    "year": 2020,
+                    "journal": "Journal A",
+                    "abstract": "",
+                })
+                # Same title, DIFFERENT DOI, DIFFERENT author, DIFFERENT year -> MUST NOT merge!
+                s2 = _upsert_paper(conn, {
+                    "doi": "10.2000/paper.two.2025",
+                    "title": shared_title,
+                    "authors": "Carlos Ruiz; Diana Chen",
+                    "year": 2025,
+                    "journal": "Journal B",
+                    "abstract": "Second paper abstract that must never contaminate first paper.",
+                })
+                # Same title without DOI, different author & year -> MUST NOT merge either!
+                s3 = _upsert_paper(conn, {
+                    "title": shared_title,
+                    "authors": "Eva Müller",
+                    "year": 2014,
+                    "journal": "Journal C",
+                    "abstract": "Third distinct paper from 2014.",
+                })
+                conn.commit()
+                self.assertEqual(s1, "inserted")
+                self.assertEqual(s2, "inserted")
+                self.assertEqual(s3, "inserted")
+                rows = conn.execute("SELECT doi, year, abstract FROM papers ORDER BY year ASC").fetchall()
+                self.assertEqual(len(rows), 3)
+                # Verify first paper (2020) was NOT contaminated with second paper's abstract
+                row_2020 = [r for r in rows if r["year"] == 2020][0]
+                self.assertEqual(row_2020["doi"], "10.1000/paper.one.2020")
+                self.assertIsNone(row_2020["abstract"])
+            finally:
+                conn.close()
+
+    def test_v052_unclipped_fulltext_beyond_80k_chars(self):
+        """v0.5.2 Fix 2: Full-text FTS5 indexes beyond 80,000 chars by default (both EN and CJK)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            db_path = tmp_dir / "long_ft.sqlite"
+            ft_rel = "raw_fulltext/pdf_ingest/long_paper.txt"
+            ft_file = tmp_dir / ft_rel
+            ft_file.parent.mkdir(parents=True, exist_ok=True)
+            # Place unique EN & CJK tokens past character 110,000 (well beyond old 80k cap)
+            prefix_body = ("Detailed empirical evaluation across multi-scale urban networks. " * 1900)
+            self.assertGreater(len(prefix_body), 110_000)
+            ft_file.write_text(
+                "1. Introduction\n" + prefix_body + "\n\n"
+                "5. Discussion\nTailSectionTokenBeyond110K and 尾部超长正文中文术语验证 appear here.\n\n"
+                "References\n[1] Doe (2020) RefTailShouldBeStripped999.\n",
+                encoding="utf-8",
+            )
+            conn = connect(db_path)
+            try:
+                ensure_schema(conn, with_fts=True, fts_tokenizer="trigram")
+                conn.execute(
+                    """INSERT INTO papers (
+                           paper_id, doi, title, authors, year, journal, journal_group,
+                           domain_tag, abstract, fulltext_source, fulltext_path, fulltext_chars, imported_at
+                       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        "doi:10.5555/long.2026",
+                        "10.5555/long.2026",
+                        "Long Monograph on Urban Systems",
+                        "A. Author",
+                        2026,
+                        "Complex Systems",
+                        "Systems",
+                        "interdisciplinary_science",
+                        "Short abstract.",
+                        "local_pdf",
+                        ft_rel,
+                        ft_file.stat().st_size,
+                        now_iso(),
+                    ),
+                )
+                conn.commit()
+                run_batch_analysis(conn, db_path, rebuild_fts=True, fts_tokenizer="trigram")
+                self.assertEqual(len(search_papers(conn, "TailSectionTokenBeyond110K")), 1)
+                self.assertEqual(len(search_papers(conn, "尾部超长正文中文术语验证")), 1)
+                # References tail still stripped
+                self.assertEqual(len(search_papers(conn, "RefTailShouldBeStripped999")), 0)
+            finally:
+                conn.close()
+
+    def test_v052_legacy_9col_fts_auto_repopulates_on_studio_start(self):
+        """v0.5.2 Fix 3: Starting `paperlens serve` on a legacy 9-col FTS5 DB upgrades AND repopulates FTS5."""
+        import threading
+        import urllib.request
+        from paperlens.web import create_server
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "legacy.sqlite"
+            conn = connect(db_path)
+            try:
+                ensure_schema(conn, with_fts=False)
+                # Create legacy v0.5.0 9-column papers_fts table (without fulltext_body)
+                conn.execute(
+                    """CREATE VIRTUAL TABLE papers_fts USING fts5(
+                           paper_id UNINDEXED, title, abstract, journal, journal_group,
+                           domain_tag, subtopic_tag, method_tags, core_contribution,
+                           tokenize='porter unicode61'
+                       )"""
+                )
+                conn.execute(
+                    """INSERT INTO papers (
+                           paper_id, doi, title, authors, year, journal, journal_group,
+                           domain_tag, abstract, fulltext_source, imported_at
+                       ) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        "doi:10.5555/legacy.001",
+                        "10.5555/legacy.001",
+                        "Hospital Evacuation Simulation Under Legacy Schema",
+                        "L. Legacy",
+                        2024,
+                        "Safety Science",
+                        "Safety Science",
+                        "evacuation_safety",
+                        "Emergency evacuation modeling in multi-floor wards.",
+                        "none",
+                        now_iso(),
+                    ),
+                )
+                conn.execute(
+                    "INSERT INTO papers_fts VALUES (?,?,?,?,?,?,?,?,?)",
+                    (
+                        "doi:10.5555/legacy.001",
+                        "Hospital Evacuation Simulation Under Legacy Schema",
+                        "Emergency evacuation modeling in multi-floor wards.",
+                        "Safety Science",
+                        "Safety Science",
+                        "evacuation_safety",
+                        "",
+                        "",
+                        "",
+                    ),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+            # Launch studio server directly on the legacy DB: MUST immediately return hits for 'evacuation'
+            srv = create_server(db_path, host="127.0.0.1", port=0, lang="zh")
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/search?q=evacuation", timeout=5) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(len(data["hits"]), 1)
+                    self.assertEqual(data["hits"][0]["paper_id"], "doi:10.5555/legacy.001")
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=5) as resp:
+                    st = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(st["fts_indexed_rows"], 1)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

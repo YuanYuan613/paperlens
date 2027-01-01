@@ -261,9 +261,16 @@ def ensure_schema(
     *,
     with_fts: bool = True,
     fts_tokenizer: str | None = None,
-) -> None:
+) -> bool:
+    """Ensure base, extension, and FTS5 tables exist.
+
+    Returns True if `papers_fts` was newly created or recreated (e.g., upgraded from a legacy
+    9-column schema or tokenizer change), signaling callers that the FTS5 index should be
+    repopulated when `papers` already contains rows.
+    """
     conn.executescript(BASE_SCHEMA_SQL)
     conn.executescript(EXTENSION_SCHEMA_SQL)
+    fts_recreated = False
     if with_fts:
         target_tok = resolve_fts_tokenizer(fts_tokenizer) if fts_tokenizer is not None else None
         if has_table(conn, "papers_fts"):
@@ -272,9 +279,12 @@ def ensure_schema(
             if needs_drop:
                 conn.execute("DROP TABLE IF EXISTS papers_fts")
                 conn.executescript(_fts_schema_sql(target_tok or cur_tok))
+                fts_recreated = True
         else:
             conn.executescript(_fts_schema_sql(target_tok or "porter unicode61"))
+            fts_recreated = True
     conn.commit()
+    return fts_recreated
 
 
 def has_table(conn: sqlite3.Connection, name: str) -> bool:

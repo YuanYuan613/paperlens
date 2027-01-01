@@ -23,7 +23,7 @@ from typing import Any
 
 from .schema import ensure_schema, infer_data_root, make_paper_id, norm_doi, now_iso
 
-USER_AGENT = "PaperLens/0.5.1 (https://github.com/YuanYuan613/paperlens; mailto:research@paperlens.local)"
+USER_AGENT = "PaperLens/0.5.2 (https://github.com/YuanYuan613/paperlens; mailto:research@paperlens.local)"
 DOI_IN_TEXT_RE = re.compile(r"\b(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)\b")
 
 _TITLE_NORM_RE = re.compile(r"[^a-z0-9\u4e00-\u9fff]+")
@@ -87,11 +87,62 @@ def _reconstruct_openalex_abstract(inv_index: dict[str, list[int]] | None) -> st
     return " ".join(w for _, w in pairs)
 
 
+def _extract_author_surnames(authors: str | None) -> set[str]:
+    """Extract normalized author surnames / CJK full names for title-merge conflict detection."""
+    if not authors:
+        return set()
+    surnames: set[str] = set()
+    for part in re.split(r"[;\n]+|\band\b", authors):
+        p = part.strip()
+        if not p:
+            continue
+        # CJK author name (2-4 Chinese characters)
+        cjk = "".join(re.findall(r"[\u4e00-\u9fff]", p))
+        if len(cjk) >= 2:
+            surnames.add(cjk)
+            continue
+        if "," in p:
+            # "Doe, Jane" -> surname is before comma
+            sn = re.sub(r"[^a-z]+", "", p.split(",", 1)[0].lower())
+        else:
+            # "Jane Doe" -> last token is surname
+            toks = [re.sub(r"[^a-z]+", "", t.lower()) for t in p.split() if re.sub(r"[^a-z]+", "", t.lower())]
+            sn = toks[-1] if toks else ""
+        if len(sn) >= 2:
+            surnames.add(sn)
+    return surnames
+
+
+def _title_merge_has_conflict(
+    cand: sqlite3.Row,
+    *,
+    doi: str | None,
+    new_year: int | None,
+    new_authors: str,
+) -> bool:
+    """Return True if a normalized-title match actually represents a DIFFERENT paper."""
+    # 1. Hard veto: both records have DOIs and they differ
+    cand_doi = norm_doi(cand["doi"]) or None
+    if cand_doi and doi and cand_doi.lower() != doi.lower():
+        return True
+    # 2. Year conflict: both have publication years differing by > 2 years (e.g., 2018 vs 2024)
+    cand_year = cand["year"]
+    if cand_year and new_year and abs(int(cand_year) - int(new_year)) > 2:
+        return True
+    # 3. Author conflict: both have parsed author lists with zero overlapping surnames
+    old_sn = _extract_author_surnames(cand["authors"])
+    new_sn = _extract_author_surnames(new_authors)
+    if old_sn and new_sn and not (old_sn & new_sn):
+        return True
+    return False
+
+
 def _upsert_paper(conn: sqlite3.Connection, rec: dict[str, Any]) -> str:
     """Insert a new paper or non-destructively merge richer fields/fulltext into an existing record.
 
     Returns one of: ``"inserted"``, ``"merged"``, or ``"skipped"``.
-    Matching priority: exact ``paper_id`` -> normalized ``doi`` -> normalized ``title`` (>=18 chars).
+    Matching priority: exact ``paper_id`` -> normalized ``doi`` -> normalized ``title`` (>=18 chars)
+    guarded against conflicting DOIs, publication years (>2 yr gap), or disjoint author surnames.
     """
     title = (rec.get("title") or "").strip()
     if not title:
@@ -99,31 +150,6 @@ def _upsert_paper(conn: sqlite3.Connection, rec: dict[str, Any]) -> str:
     doi = norm_doi(rec.get("doi")) or None
     oa_id = (rec.get("openalex_id") or "").strip() or None
     pid = rec.get("paper_id") or make_paper_id(doi, oa_id, title)
-
-    existing = conn.execute(
-        """SELECT paper_id, doi, openalex_id, title, authors, year, journal, journal_group,
-                  issn, domain_tag, subtopic_tag, cited_by_count, is_oa, oa_status, oa_url,
-                  pdf_url, abstract, fulltext_source, fulltext_path, fulltext_chars
-           FROM papers
-           WHERE paper_id = ? OR (? IS NOT NULL AND lower(doi) = lower(?))
-           LIMIT 1""",
-        (pid, doi, doi),
-    ).fetchone()
-
-    if not existing:
-        norm_t = _norm_title_key(title)
-        if len(norm_t) >= 18:
-            # Check normalized title match (enables Zotero/RIS + local PDF without DOI to merge)
-            cand_rows = conn.execute(
-                """SELECT paper_id, doi, openalex_id, title, authors, year, journal, journal_group,
-                          issn, domain_tag, subtopic_tag, cited_by_count, is_oa, oa_status, oa_url,
-                          pdf_url, abstract, fulltext_source, fulltext_path, fulltext_chars
-                   FROM papers"""
-            ).fetchall()
-            for cand in cand_rows:
-                if _norm_title_key(cand["title"]) == norm_t:
-                    existing = cand
-                    break
 
     ft_source = (rec.get("fulltext_source") or "none").strip() or "none"
     ft_path = rec.get("fulltext_path")
@@ -136,6 +162,51 @@ def _upsert_paper(conn: sqlite3.Connection, rec: dict[str, Any]) -> str:
     new_subtopic = (rec.get("subtopic_tag") or "").strip() or None
     new_abstract = (rec.get("abstract") or "").strip() or None
     new_cites = int(rec.get("cited_by_count") or 0)
+
+    existing = conn.execute(
+        """SELECT paper_id, doi, openalex_id, title, authors, year, journal, journal_group,
+                  issn, domain_tag, subtopic_tag, cited_by_count, is_oa, oa_status, oa_url,
+                  pdf_url, abstract, fulltext_source, fulltext_path, fulltext_chars
+           FROM papers
+           WHERE paper_id = ? OR (? IS NOT NULL AND lower(doi) = lower(?))
+           LIMIT 1""",
+        (pid, doi, doi),
+    ).fetchone()
+
+    # If matched solely by title-derived paper_id (e.g., two different papers sharing an exact title
+    # without DOIs, or one with a different DOI), apply the same conflict guard and disambiguate pid!
+    if existing:
+        ex_doi = norm_doi(existing["doi"]) or None
+        same_doi = bool(ex_doi and doi and ex_doi.lower() == doi.lower())
+        if not same_doi and _title_merge_has_conflict(
+            existing, doi=doi, new_year=new_year, new_authors=new_authors
+        ):
+            existing = None
+            # Ensure the new paper gets a distinct paper_id rather than colliding on title hash
+            if conn.execute("SELECT 1 FROM papers WHERE paper_id = ?", (pid,)).fetchone():
+                salt = f"{doi or ''}::{new_year or ''}::{new_authors[:80]}::{title}"
+                pid = f"title:{hashlib.sha1(salt.encode('utf-8')).hexdigest()[:12]}"
+
+    if not existing:
+        norm_t = _norm_title_key(title)
+        if len(norm_t) >= 18:
+            # Check normalized title match (enables Zotero/RIS + local PDF without DOI to merge)
+            # while strictly vetoing conflicting DOIs, distant years, or disjoint authors.
+            cand_rows = conn.execute(
+                """SELECT paper_id, doi, openalex_id, title, authors, year, journal, journal_group,
+                          issn, domain_tag, subtopic_tag, cited_by_count, is_oa, oa_status, oa_url,
+                          pdf_url, abstract, fulltext_source, fulltext_path, fulltext_chars
+                   FROM papers"""
+            ).fetchall()
+            for cand in cand_rows:
+                if _norm_title_key(cand["title"]) != norm_t:
+                    continue
+                if _title_merge_has_conflict(
+                    cand, doi=doi, new_year=new_year, new_authors=new_authors
+                ):
+                    continue
+                existing = cand
+                break
 
     if existing:
         updates: dict[str, Any] = {}

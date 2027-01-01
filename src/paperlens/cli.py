@@ -63,6 +63,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
             rebuild_fts=not args.no_fts,
             fts_tokenizer=getattr(args, "fts_tokenizer", None),
             include_fulltext_in_fts=not getattr(args, "no_fulltext_index", False),
+            max_fulltext_chars=int(getattr(args, "max_fulltext_chars", 0) or 0),
         )
     finally:
         conn.close()
@@ -79,6 +80,7 @@ def cmd_rebuild_fts(args: argparse.Namespace) -> int:
             db_path=db_path,
             fts_tokenizer=args.fts_tokenizer,
             include_fulltext=not getattr(args, "no_fulltext_index", False),
+            max_fulltext_chars=int(getattr(args, "max_fulltext_chars", 0) or 0),
             return_details=True,
         )
         active = get_fts_tokenizer(conn)
@@ -461,6 +463,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 rebuild_fts=True,
                 fts_tokenizer=fts_tok,
                 include_fulltext_in_fts=not getattr(args, "no_fulltext_index", False),
+                max_fulltext_chars=int(getattr(args, "max_fulltext_chars", 0) or 0),
             )
         elif fts_tok:
             rebuild_fts_index(
@@ -468,6 +471,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 db_path=db_path,
                 fts_tokenizer=fts_tok,
                 include_fulltext=not getattr(args, "no_fulltext_index", False),
+                max_fulltext_chars=int(getattr(args, "max_fulltext_chars", 0) or 0),
             )
             conn.commit()
     finally:
@@ -524,6 +528,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_in.add_argument("--oa-only", action="store_true", help="Only fetch Open Access records from OpenAlex")
     p_in.add_argument("--fts-tokenizer", choices=("porter", "trigram"), default=None, help="FTS5 tokenizer ('porter' for English, 'trigram' for CJK/multilingual)")
     p_in.add_argument("--no-fulltext-index", action="store_true", help="Skip indexing PDF full-text bodies into FTS5 (smaller DB)")
+    p_in.add_argument("--max-fulltext-chars", type=int, default=0, help="Optional per-paper character cap for FTS5 full-text indexing (0 = unlimited)")
     p_in.add_argument("--analyze", action="store_true", help="Automatically run PaperLens analysis & FTS5 after ingest")
     p_in.set_defaults(func=cmd_ingest)
 
@@ -553,6 +558,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_an.add_argument("--json", action="store_true", help="Output --explain provenance as JSON")
     p_an.add_argument("--fts-tokenizer", choices=("porter", "trigram"), default=None, help="FTS5 tokenizer ('porter' for English, 'trigram' for CJK/multilingual)")
     p_an.add_argument("--no-fulltext-index", action="store_true", help="Exclude cached PDF full-text bodies from FTS5 index (smaller DB)")
+    p_an.add_argument("--max-fulltext-chars", type=int, default=0, help="Optional per-paper character cap for FTS5 full-text indexing (0 = unlimited)")
     p_an.add_argument("--no-fts", action="store_true", help="Skip rebuilding FTS5 search index")
     p_an.set_defaults(func=cmd_analyze)
 
@@ -561,6 +567,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fts.add_argument("--db", required=True, help="Path to SQLite database")
     p_fts.add_argument("--fts-tokenizer", choices=("porter", "trigram"), default="porter", help="Target FTS5 tokenizer")
     p_fts.add_argument("--no-fulltext-index", action="store_true", help="Exclude cached PDF full-text bodies from FTS5 index")
+    p_fts.add_argument("--max-fulltext-chars", type=int, default=0, help="Optional per-paper character cap for FTS5 full-text indexing (0 = unlimited)")
     p_fts.set_defaults(func=cmd_rebuild_fts)
 
     # explain (dedicated alias for analyze --explain)

@@ -1,4 +1,4 @@
-# PaperLens（中文说明 · v0.5.1 普适科研开源版）
+# PaperLens（中文说明 · v0.5.2 普适科研开源版）
 
 [![CI](https://github.com/YuanYuan613/paperlens/actions/workflows/ci.yml/badge.svg)](https://github.com/YuanYuan613/paperlens/actions/workflows/ci.yml)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25868626.svg)](https://doi.org/10.5281/zenodo.25868626)
@@ -8,7 +8,7 @@
 [![Dependencies: Zero](https://img.shields.io/badge/dependencies-zero%20stdlib%20only-brightgreen.svg)](#快速上手与常用命令)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 
-**给 Zotero 文献库和本地 PDF 装上一个零依赖科研分析引擎：内置本地可视化网页端（`paperlens serve` 拖拽即用）、真·PDF 正文全文检索（中英文免分词库）、Zotero 题录 + PDF 智能合并、13 大学科画像、PRISMA 证据矩阵导出与单文件离线 HTML 交互看板。**
+**把你的 Zotero 文献库和本地 PDF，变成一个可检索、可分析、可追溯的私人科研数据库：核心零依赖纯本地运行，内置浏览器拖拽工作台（`paperlens serve`）、无截断 PDF 全文 FTS5 检索（中英文免分词库）、防污染 Zotero+PDF 智能合并、13 大学科画像与单文件离线 HTML 交互看板。**
 
 [English README](./README.md) · [**在线体验中文交互看板 (Live Demo)**](https://yuanyuan613.github.io/paperlens/sample_observatory_zh.html) · [**零命令行 Colab 在线体验**](https://colab.research.google.com/github/YuanYuan613/paperlens/blob/main/notebooks/PaperLens_Quickstart_Colab.ipynb) · [Live Demo (EN)](https://yuanyuan613.github.io/paperlens/sample_observatory.html) · [**中文完整使用指南 (`docs/USER_GUIDE_ZH.md`)**](./docs/USER_GUIDE_ZH.md) · [方法学与统计公式规范](./docs/METHODOLOGY.md) · [社区学科模板指南](./docs/CONTRIBUTING_PROFILES.md) · [更新日志](./CHANGELOG.md)
 
@@ -36,7 +36,7 @@
 
 ---
 
-## v0.5.1 科研级核心能力
+## v0.5.2 科研级核心能力
 
 1. **零依赖本地浏览器工作台（`paperlens serve`，小白也能鼠标拖拽用）**
    - 仅用 Python 内置 `http.server` 启动纯本地网页端（127.0.0.1，数据永不上传云端），支持**直接拖入 `.pdf` / Zotero `.ris` / `.bib` / `.csv`**、一键拉取 OpenAlex、一键执行多学科分析与全文索引、毫秒级关键词检索（高亮命中片段 + 弹窗查看 `--explain` 规则溯源），并一键打开或下载离线交互看板。

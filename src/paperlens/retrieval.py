@@ -91,6 +91,15 @@ def search_papers(
     """Search papers using FTS5 BM25 when available, falling back to SQL filtering."""
     use_v2 = has_table(conn, "paper_analyses")
     use_fts = bool(query.strip()) and has_table(conn, "papers_fts")
+    if use_fts:
+        # Guard against an empty FTS table on a non-empty corpus (e.g., upgraded legacy DB
+        # before rebuild-fts was run): transparently fall back to SQL LIKE instead of returning 0 hits.
+        try:
+            fts_n = int(conn.execute("SELECT COUNT(*) FROM papers_fts").fetchone()[0])
+            if fts_n == 0:
+                use_fts = False
+        except sqlite3.OperationalError:
+            use_fts = False
 
     params: list[Any] = []
     where: list[str] = []

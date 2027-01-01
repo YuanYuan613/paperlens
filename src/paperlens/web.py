@@ -196,10 +196,20 @@ def _ingest_uploaded_files(
         conn.close()
 
 
+def _ensure_fts_ready(conn: sqlite3.Connection, db_path: Path) -> None:
+    """Ensure schema is upgraded and immediately repopulate `papers_fts` if empty for a non-empty DB."""
+    recreated = ensure_schema(conn, with_fts=True)
+    paper_count = int(conn.execute("SELECT COUNT(*) FROM papers").fetchone()[0])
+    fts_count = int(conn.execute("SELECT COUNT(*) FROM papers_fts").fetchone()[0])
+    if paper_count > 0 and (recreated or fts_count == 0):
+        rebuild_fts_index(conn, db_path=db_path, include_fulltext=True)
+        conn.commit()
+
+
 def _corpus_status(db_path: Path) -> dict[str, Any]:
     conn = connect(db_path, readonly=False)
     try:
-        ensure_schema(conn, with_fts=True)
+        _ensure_fts_ready(conn, db_path)
         total = int(conn.execute("SELECT COUNT(*) FROM papers").fetchone()[0])
         fulltext = int(
             conn.execute("SELECT COUNT(*) FROM papers WHERE fulltext_source IS NOT NULL AND fulltext_source != 'none'").fetchone()[0]
@@ -358,6 +368,28 @@ label.chk {{ display: inline-flex; align-items: center; gap: 6px; font-size: 12.
 .modal pre {{
   background: #070c17; padding: 12px; border-radius: 10px; overflow: auto; font-size: 12px; line-height: 1.5;
 }}
+.modal-body-rich {{ display: flex; flex-direction: column; gap: 12px; font-size: 13px; }}
+.exp-meta {{
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+}}
+.exp-kv .k {{ font-size: 11px; color: var(--muted); }}
+.exp-kv .v {{ font-size: 13.5px; font-weight: 700; color: var(--text); margin-top: 2px; }}
+.exp-sec {{
+  background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+}}
+.exp-sec h3 {{ margin: 0 0 8px; font-size: 13px; color: var(--accent); }}
+.exp-rule {{
+  border-left: 3px solid var(--accent-2); padding-left: 10px; margin: 8px 0;
+}}
+.exp-rule .rl {{ font-weight: 700; color: #f8fafc; }}
+.exp-rule .rs {{ font-size: 11.5px; color: var(--muted); margin-top: 2px; }}
+.exp-rule .rq {{
+  font-size: 12px; color: #cbd5e1; background: #070c17; border-radius: 6px;
+  padding: 6px 8px; margin-top: 5px; line-height: 1.45;
+}}
+details.raw-json {{ margin-top: 6px; }}
+details.raw-json summary {{ cursor: pointer; font-size: 12px; color: var(--muted); user-select: none; }}
 .pill-ok {{ color: var(--ok); font-size: 12px; }}
 .pill-warn {{ color: var(--warn); font-size: 12px; }}
 </style>
@@ -448,11 +480,11 @@ label.chk {{ display: inline-flex; align-items: center; gap: 6px; font-size: 12.
 
 <div class="modal-bg" id="modalBg" onclick="if(event.target===this) closeModal()">
   <div class="modal">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:12px">
       <strong id="modalTitle">Rule Provenance (--explain)</strong>
       <button class="btn" onclick="closeModal()">✕</button>
     </div>
-    <pre id="modalBody"></pre>
+    <div id="modalBody" class="modal-body-rich"></div>
   </div>
 </div>
 
@@ -666,11 +698,72 @@ async function runSearch() {{
   `).join("");
 }}
 
+function renderRuleList(title, items) {{
+  if (!items || !items.length) {{
+    return `<div class="exp-sec"><h3>${{escHtml(title)}}</h3><div style="color:var(--muted);font-size:12px">${{LANG === "zh" ? "未命中显式规则（已回退默认）" : "No explicit rules matched (fallback applied)"}}</div></div>`;
+  }}
+  const htmlItems = items.map(r => `
+    <div class="exp-rule">
+      <div class="rl">${{escHtml(r.label || r.tier_label || "-")}}</div>
+      <div class="rs">scope: <code>${{escHtml(r.scope || "-")}}</code>${{r.hits ? ` · hits: ${{r.hits}}` : ""}}${{r.score ? ` · score: ${{r.score}}` : ""}}</div>
+      ${{r.snippet ? `<div class="rq">“${{escHtml(r.snippet)}}”</div>` : ""}}
+    </div>
+  `).join("");
+  return `<div class="exp-sec"><h3>${{escHtml(title)}}</h3>${{htmlItems}}</div>`;
+}}
+
+function renderExplainHtml(d) {{
+  const isZh = LANG === "zh";
+  const rt = d.routing || {{}};
+  const rm = d.rules_matched || {{}};
+  const cb = d.confidence_breakdown || {{}};
+  const val = rm.validation || {{}};
+  const os = rm.open_science || {{}};
+  const urls = (os.code_urls || []).map(u => `<a href="${{escHtml(u)}}" target="_blank" style="color:var(--accent)">${{escHtml(u)}}</a>`).join(" · ");
+
+  const valBlock = val && (val.tier !== undefined || val.label)
+    ? `<div class="exp-sec">
+         <h3>${{isZh ? "实证验证阶梯（L0–L4）" : "Validation Ladder (L0–L4)"}}</h3>
+         <div class="exp-rule">
+           <div class="rl">L${{val.tier ?? 0}} — ${{escHtml(val.label || "-")}}</div>
+           <div class="rs">scope: <code>${{escHtml(val.scope || "-")}}</code></div>
+           ${{val.snippet ? `<div class="rq">“${{escHtml(val.snippet)}}”</div>` : ""}}
+         </div>
+       </div>`
+    : "";
+
+  const osBlock = `<div class="exp-sec">
+    <h3>${{isZh ? "开放科学、伦理与结论审慎度" : "Open Science, Ethics & Claim Calibration"}}</h3>
+    <div class="rs">${{isZh ? "开源等级" : "Open Science"}}: <strong>${{escHtml(os.tier || "-")}}</strong> · ${{isZh ? "伦理/IRB" : "Ethics/IRB"}}: <strong>${{rm.ethics_irb_detected ? "Yes" : "No"}}</strong> · ${{isZh ? "结论审慎度" : "Claim Tone"}}: <strong>${{escHtml(rm.claim_calibration || "-")}}</strong></div>
+    ${{urls ? `<div class="rs" style="margin-top:6px">${{isZh ? "代码/数据仓库" : "Repositories"}}: ${{urls}}</div>` : ""}}
+    ${{os.snippet ? `<div class="rq">“${{escHtml(os.snippet)}}”</div>` : ""}}
+  </div>`;
+
+  return `
+    <div class="exp-meta">
+      <div class="exp-kv"><div class="k">${{isZh ? "匹配学科画像" : "Domain Profile"}}</div><div class="v">${{escHtml(rt.profile_id || "-")}}</div></div>
+      <div class="exp-kv"><div class="k">${{isZh ? "路由依据" : "Routing Reason"}}</div><div class="v">${{escHtml(rt.reason || "-")}}</div></div>
+      <div class="exp-kv"><div class="k">${{isZh ? "文本范围" : "Evidence Scope"}}</div><div class="v">${{escHtml(d.evidence_scope || "-")}}</div></div>
+      <div class="exp-kv"><div class="k">${{isZh ? "规则置信度" : "Confidence"}}</div><div class="v">${{cb.final_confidence ?? "-"}}</div></div>
+    </div>
+    ${{valBlock}}
+    ${{renderRuleList(isZh ? "研究方法命中证据" : "Matched Method Rules", rm.methods)}}
+    ${{renderRuleList(isZh ? "研究设计与稳健性检验" : "Study Design & Rigor", [...(rm.design || []), ...(rm.rigor || [])])}}
+    ${{renderRuleList(isZh ? "核心结果与理论框架" : "Outcomes & Theoretical Lens", [...(rm.outcomes || []), ...(rm.theory || [])])}}
+    ${{renderRuleList(isZh ? "局限性披露证据" : "Acknowledged Limitations", rm.limitations)}}
+    ${{osBlock}}
+    <details class="raw-json">
+      <summary>${{isZh ? "查看原始技术追溯 JSON（供复现/调试）" : "Inspect Raw Provenance JSON (for debugging)"}}</summary>
+      <pre>${{escHtml(JSON.stringify(d, null, 2))}}</pre>
+    </details>
+  `;
+}}
+
 async function explainHit(encodedId) {{
   const r = await fetch("/api/explain?paper_id=" + encodedId);
   const d = await r.json();
-  document.getElementById("modalTitle").textContent = "Rule Provenance: " + (d.title || decodeURIComponent(encodedId));
-  document.getElementById("modalBody").textContent = JSON.stringify(d, null, 2);
+  document.getElementById("modalTitle").textContent = (LANG === "zh" ? "规则溯源与原文证据：" : "Rule Provenance: ") + (d.title || decodeURIComponent(encodedId));
+  document.getElementById("modalBody").innerHTML = renderExplainHtml(d);
   document.getElementById("modalBg").classList.add("open");
 }}
 function closeModal() {{ document.getElementById("modalBg").classList.remove("open"); }}
@@ -697,10 +790,10 @@ def create_server(
     resolved_db = Path(db_path).resolve()
     if profiles_config:
         register_profile_overrides(profiles_config)
-    # Ensure DB exists immediately on startup
+    # Ensure DB exists & legacy FTS5 index is immediately upgraded + repopulated on startup
     conn = connect(resolved_db, readonly=False)
     try:
-        ensure_schema(conn, with_fts=True)
+        _ensure_fts_ready(conn, resolved_db)
     finally:
         conn.close()
 

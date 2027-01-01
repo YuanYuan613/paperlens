@@ -4,6 +4,20 @@ All notable changes to **PaperLens** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2] - 2027-01-02
+
+### Fixed
+- **Prevented False Auto-Merges on Same-Title Papers (`ingest.py`)**:
+  - Added strict conflict vetoes to `_upsert_paper()` so two papers sharing an identical title will **never** be merged if their DOIs differ, their publication years differ by more than 2 years, or both have parsed author lists with zero overlapping surnames. Prevents metadata/abstract cross-contamination while keeping valid Zotero RIS + local PDF merging intact.
+- **Removed 80k-Character Full-Text FTS5 Truncation (`analyzer.py`, `cli.py`)**:
+  - `rebuild_fts_index()` now indexes the **entire** cleaned, reference-stripped full-text body by default (`max_fulltext_chars=0`, unlimited) so long papers (>80,000 chars) are searchable from start to finish in both English (`porter`) and CJK (`trigram`). Added optional `--max-fulltext-chars` CLI flag for users who prefer to cap index size.
+- **Zero-Result Bug on Legacy DB Schema Upgrade (`schema.py`, `web.py`, `retrieval.py`, `data/sample_db.sqlite`)**:
+  - `ensure_schema()` now returns whether `papers_fts` was recreated; `paperlens serve` automatically upgrades and immediately repopulates `papers_fts` on startup so legacy databases (including `data/sample_db.sqlite`) return full search hits immediately.
+  - Added a defensive fallback in `search_papers()` so an empty `papers_fts` table on a non-empty database falls back to SQL `LIKE` instead of silently returning 0 hits.
+  - Upgraded the bundled `data/sample_db.sqlite` to the 10-column FTS5 schema.
+- **Human-Readable Rule Provenance Modal in `paperlens serve` (`web.py`)**:
+  - Replaced the raw JSON dump in the web studio's Explain modal with structured, bilingual provenance cards (profile routing, validation tier, matched rules, quoted text snippets, open-science links) plus a collapsible raw JSON drawer for debugging.
+
 ## [0.5.1] - 2027-01-01
 
 ### Added

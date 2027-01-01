@@ -23,7 +23,7 @@ from .schema import (
 )
 from .sections import ParsedPaper, find_snippet, parse_document, strip_references
 
-ANALYZER_VERSION = "0.5.1"
+ANALYZER_VERSION = "0.5.2"
 
 STRONG_CLAIM_RE = re.compile(
     r"\b(proves?|guarantees?|eliminates?|solves? (?:the|all)|optimal solution|universally|always outperforms|first to solve|definitive proof)\b",
@@ -512,6 +512,7 @@ def run_batch_analysis(
     rebuild_fts: bool = True,
     fts_tokenizer: str | None = None,
     include_fulltext_in_fts: bool = True,
+    max_fulltext_chars: int = 0,
 ) -> dict[str, Any]:
     """Run multi-domain analysis across the DB and store results in `paper_analyses`."""
     t0 = time.perf_counter()
@@ -640,6 +641,7 @@ def run_batch_analysis(
             db_path=db_path,
             fts_tokenizer=fts_tokenizer,
             include_fulltext=include_fulltext_in_fts,
+            max_fulltext_chars=max_fulltext_chars,
             return_details=True,
         )
         fts_fulltext_indexed = int(fts_res.get("fulltext_indexed", 0))
@@ -678,14 +680,15 @@ def rebuild_fts_index(
     db_path: str | Path | None = None,
     fts_tokenizer: str | None = None,
     include_fulltext: bool = True,
-    max_fulltext_chars: int = 80_000,
+    max_fulltext_chars: int = 0,
     return_details: bool = False,
 ) -> int | dict[str, int]:
     """Rebuild the SQLite FTS5 index joining papers + analyses + cleaned full-text bodies.
 
     When `include_fulltext=True` and `db_path` (or connection database path) is available,
-    cached full-text bodies (`fulltext_path`) are stripped of references and indexed into
-    `papers_fts.fulltext_body` so phrases unique to the paper body are directly searchable.
+    cached full-text bodies (`fulltext_path`) are stripped of references and indexed in full
+    into `papers_fts.fulltext_body` so phrases anywhere in the paper body are searchable.
+    Pass `max_fulltext_chars > 0` to optionally cap per-paper indexed length (0 = unlimited).
     """
     ensure_schema(conn, with_fts=True, fts_tokenizer=fts_tokenizer)
     conn.execute("DELETE FROM papers_fts")
@@ -793,7 +796,7 @@ def rebuild_fts_index(
                     cleaned = strip_references(raw_ft)
                     cleaned = re.sub(r"\s+", " ", cleaned).strip()
                     if cleaned:
-                        ft_body = cleaned[:max_fulltext_chars]
+                        ft_body = cleaned[:max_fulltext_chars] if max_fulltext_chars and max_fulltext_chars > 0 else cleaned
                         fulltext_indexed += 1
         batch.append(
             (

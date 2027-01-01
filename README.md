@@ -8,7 +8,7 @@
 [![Dependencies: Zero](https://img.shields.io/badge/dependencies-zero%20stdlib%20only-brightgreen.svg)](#quick-start-zero-dependencies-python-310)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 
-**Give your Zotero library and local PDFs a zero-dependency local research analysis engine — drag-and-drop web UI (`paperlens serve`), true PDF full-text FTS5 search (English + CJK), smart Zotero+PDF merging, PRISMA evidence synthesis, bibliometric statistics, and single-file offline HTML dashboards.**
+**Turn your Zotero library and local PDFs into a searchable, analyzable, and traceable private research database — zero third-party dependencies, drag-and-drop local web studio (`paperlens serve`), unclipped PDF full-text FTS5 search (English + CJK), safe Zotero+PDF merging, PRISMA evidence synthesis, bibliometric statistics, and single-file offline HTML dashboards.**
 
 [English](https://github.com/YuanYuan613/paperlens/blob/main/README.md) · [中文说明](https://github.com/YuanYuan613/paperlens/blob/main/README_ZH.md) · [Live Demo (EN)](https://yuanyuan613.github.io/paperlens/sample_observatory.html) · [在线演示看板 (中文)](https://yuanyuan613.github.io/paperlens/sample_observatory_zh.html) · [Run in Colab (No Terminal)](https://colab.research.google.com/github/YuanYuan613/paperlens/blob/main/notebooks/PaperLens_Quickstart_Colab.ipynb) · [中文完整使用指南](https://github.com/YuanYuan613/paperlens/blob/main/docs/USER_GUIDE_ZH.md) · [Methodology & Statistical Spec](https://github.com/YuanYuan613/paperlens/blob/main/docs/METHODOLOGY.md) · [Contributing Profiles](https://github.com/YuanYuan613/paperlens/blob/main/docs/CONTRIBUTING_PROFILES.md) · [Changelog](https://github.com/YuanYuan613/paperlens/blob/main/CHANGELOG.md)
 
@@ -48,7 +48,7 @@ Most literature tools stop at PDF storage or send unpublished drafts to external
 
 ---
 
-## Feature Overview (v0.5.1)
+## Feature Overview (v0.5.2)
 
 | Command | Scientific Capability |
 |---|---|
