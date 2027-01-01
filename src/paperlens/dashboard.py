@@ -41,6 +41,9 @@ PROFILE_ZH: dict[str, str] = {
     "math_stat_numerical": "统计建模、数值分析、运筹与控制",
     "philosophy_ethics": "风险伦理、哲学与科技治理",
     "interdisciplinary_science": "地球、城市、能源与复杂系统",
+    "biomedicine_clinical": "生物医学与临床试验",
+    "economics_causal": "经济学与因果推断",
+    "materials_chemistry": "材料科学与化学储能",
 }
 
 I18N: dict[str, dict[str, str]] = {
@@ -459,6 +462,9 @@ def build_dashboard_html(
         "math_stat_numerical": "#059669",
         "philosophy_ethics": "#d97706",
         "interdisciplinary_science": "#e11d48",
+        "biomedicine_clinical": "#0891b2",
+        "economics_causal": "#4f46e5",
+        "materials_chemistry": "#ea580c",
     }
     domain_bars = [
         (_profile_label(pid, use_lang), st["n_total"], palette.get(pid, "#475569"))

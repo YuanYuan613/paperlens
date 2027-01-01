@@ -3,13 +3,14 @@
 [![CI](https://github.com/YuanYuan613/paperlens/actions/workflows/ci.yml/badge.svg)](https://github.com/YuanYuan613/paperlens/actions/workflows/ci.yml)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25868626.svg)](https://doi.org/10.5281/zenodo.25868626)
 [![PyPI version](https://img.shields.io/pypi/v/paperlens.svg)](https://pypi.org/project/paperlens/)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/YuanYuan613/paperlens/blob/main/notebooks/PaperLens_Quickstart_Colab.ipynb)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![Dependencies: Zero](https://img.shields.io/badge/dependencies-zero%20stdlib%20only-brightgreen.svg)](#quick-start-zero-dependencies-python-310)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 
-**A zero-dependency scientific research toolkit for multi-domain literature distillation, local PDF & API ingestion, CJK/multilingual FTS5 search, statistical venue benchmarking, team multi-dimension scoring, PRISMA evidence synthesis, and offline interactive corpus exploration.**
+**Zero-dependency Python toolkit for systematic literature review, local PDF / Zotero (BibTeX & RIS) / OpenAlex / Crossref ingestion, Chinese & multilingual full-text search, PRISMA evidence synthesis, bibliometric statistics, and single-file offline HTML dashboards.**
 
-[English](https://github.com/YuanYuan613/paperlens/blob/main/README.md) · [中文说明](https://github.com/YuanYuan613/paperlens/blob/main/README_ZH.md) · [Live Demo (EN)](https://yuanyuan613.github.io/paperlens/sample_observatory.html) · [在线演示看板 (中文)](https://yuanyuan613.github.io/paperlens/sample_observatory_zh.html) · [中文完整使用指南](https://github.com/YuanYuan613/paperlens/blob/main/docs/USER_GUIDE_ZH.md) · [Methodology & Statistical Spec](https://github.com/YuanYuan613/paperlens/blob/main/docs/METHODOLOGY.md) · [Contributing Profiles](https://github.com/YuanYuan613/paperlens/blob/main/docs/CONTRIBUTING_PROFILES.md) · [Changelog](https://github.com/YuanYuan613/paperlens/blob/main/CHANGELOG.md)
+[English](https://github.com/YuanYuan613/paperlens/blob/main/README.md) · [中文说明](https://github.com/YuanYuan613/paperlens/blob/main/README_ZH.md) · [Live Demo (EN)](https://yuanyuan613.github.io/paperlens/sample_observatory.html) · [在线演示看板 (中文)](https://yuanyuan613.github.io/paperlens/sample_observatory_zh.html) · [Run in Colab (No Terminal)](https://colab.research.google.com/github/YuanYuan613/paperlens/blob/main/notebooks/PaperLens_Quickstart_Colab.ipynb) · [中文完整使用指南](https://github.com/YuanYuan613/paperlens/blob/main/docs/USER_GUIDE_ZH.md) · [Methodology & Statistical Spec](https://github.com/YuanYuan613/paperlens/blob/main/docs/METHODOLOGY.md) · [Contributing Profiles](https://github.com/YuanYuan613/paperlens/blob/main/docs/CONTRIBUTING_PROFILES.md) · [Changelog](https://github.com/YuanYuan613/paperlens/blob/main/CHANGELOG.md)
 
 ---
 

@@ -3,13 +3,14 @@
 [![CI](https://github.com/YuanYuan613/paperlens/actions/workflows/ci.yml/badge.svg)](https://github.com/YuanYuan613/paperlens/actions/workflows/ci.yml)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25868626.svg)](https://doi.org/10.5281/zenodo.25868626)
 [![PyPI version](https://img.shields.io/pypi/v/paperlens.svg)](https://pypi.org/project/paperlens/)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/YuanYuan613/paperlens/blob/main/notebooks/PaperLens_Quickstart_Colab.ipynb)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![Dependencies: Zero](https://img.shields.io/badge/dependencies-zero%20stdlib%20only-brightgreen.svg)](#快速上手与常用命令)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 
-**零外部依赖的科研文献分析与实证对标工具包：支持本地 PDF 文件夹批量导入与 OpenAlex/Crossref/BibTeX/RIS 一键建库、零依赖中文 `trigram` 全文检索、多学科方法学蒸馏与 `--explain` 规则溯源、团队 CSV 多维评分协作、统计置信区间与 Fisher 精确检验、金标准一致性评估（Cohen's κ）与单文件全中文离线交互式 HTML 科研看板。**
+**零依赖本地科研文献库、系统综述与文献计量工具包：直接导入本地 PDF 文件夹、Zotero / EndNote（`.ris`/`.bib`）与 OpenAlex / Crossref，原生支持中文全文检索、PRISMA 证据矩阵导出、团队 Excel/飞书多维评分协作，以及一键生成全中文离线交互式 HTML 科研分析看板（不会命令行也可直接点上方 Colab 一键运行）。**
 
-[English README](./README.md) · [**在线体验中文交互看板 (Live Demo)**](https://yuanyuan613.github.io/paperlens/sample_observatory_zh.html) · [Live Demo (EN)](https://yuanyuan613.github.io/paperlens/sample_observatory.html) · [**中文完整使用指南 (`docs/USER_GUIDE_ZH.md`)**](./docs/USER_GUIDE_ZH.md) · [方法学与统计公式规范](./docs/METHODOLOGY.md) · [社区学科模板指南](./docs/CONTRIBUTING_PROFILES.md) · [更新日志](./CHANGELOG.md)
+[English README](./README.md) · [**在线体验中文交互看板 (Live Demo)**](https://yuanyuan613.github.io/paperlens/sample_observatory_zh.html) · [**零命令行 Colab 在线体验**](https://colab.research.google.com/github/YuanYuan613/paperlens/blob/main/notebooks/PaperLens_Quickstart_Colab.ipynb) · [Live Demo (EN)](https://yuanyuan613.github.io/paperlens/sample_observatory.html) · [**中文完整使用指南 (`docs/USER_GUIDE_ZH.md`)**](./docs/USER_GUIDE_ZH.md) · [方法学与统计公式规范](./docs/METHODOLOGY.md) · [社区学科模板指南](./docs/CONTRIBUTING_PROFILES.md) · [更新日志](./CHANGELOG.md)
 
 ---
 
