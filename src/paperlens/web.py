@@ -513,12 +513,15 @@ details.raw-json summary {{ cursor: pointer; font-size: 12px; color: var(--muted
       <select id="discTargetProfile">
         <option value="">自动识别目标学科画像（Auto Target）</option>
       </select>
-      <input type="number" id="discAsOfYear" placeholder="历史回溯年份 (如 2020)" min="1950" max="2030" style="width:190px" />
+      <input type="number" id="discAsOfYear" placeholder="历史回溯年份 (如 2020)" min="1950" max="2030" style="width:180px" />
+      <input type="number" id="discHorizon" value="5" min="1" max="15" title="Backtest horizon (years)" style="width:92px" />
       <label class="chk"><input type="checkbox" id="chkPureOnly" /> <span data-i18n="chk_pure">仅看纯结构类比灵感</span></label>
       <button class="btn primary" id="discBtn" onclick="runDiscover()" data-i18n="btn_disc">🧭 生成跨学科发现报告</button>
+      <button class="btn" id="btBtn" onclick="runBacktest()" data-i18n="btn_bt">🕰️ 历史回溯检验</button>
     </div>
+    <div id="discBacktestOut" style="margin-top:10px"></div>
     <div id="discOut" style="margin-top:10px;color:var(--muted);font-size:13px">
-      点击“生成跨学科发现报告”，即可基于当前 SQLite 语料发现 L3 数学结构相似的跨学科高验证方法、5 级研究空白、假设冲突清单与证据链自检线索。
+      点击“生成跨学科发现报告”，即可基于当前 SQLite 语料发现 L3 数学结构相似的跨学科高验证方法、5 级研究空白、假设冲突清单与证据链自检线索；或点击“历史回溯检验”按出版年份截断评估历史前瞻命中率。
     </div>
   </div>
 </div>
@@ -549,7 +552,7 @@ const I18N = {{
     search_hdr: "3. 毫秒级全文检索（标题 + 摘要 + PDF 正文）",
     chk_ft_only: "仅含全文", chk_code_only: "仅开源代码", btn_search: "🔍 检索",
     disc_hdr: "4. 跨学科 L3 结构发现、5 级研究空白与证据链自检雷达",
-    chk_pure: "仅看纯结构类比灵感", btn_disc: "🧭 生成跨学科发现报告",
+    chk_pure: "仅看纯结构类比灵感", btn_disc: "🧭 生成跨学科发现报告", btn_bt: "🕰️ 历史回溯检验",
     dash_btn: "📊 打开完整离线交互看板", explain_btn: "规则溯源",
   }},
   en: {{
@@ -565,7 +568,7 @@ const I18N = {{
     search_hdr: "3. Instant Full-Text Search (Title + Abstract + PDF Body)",
     chk_ft_only: "Fulltext only", chk_code_only: "Open-code only", btn_search: "🔍 Search",
     disc_hdr: "4. L3 Cross-Disciplinary Discovery, 5-Level Gaps & Evidence-Chain Radar",
-    chk_pure: "Pure structural analogies only", btn_disc: "🧭 Run Discovery Engine",
+    chk_pure: "Pure structural analogies only", btn_disc: "🧭 Run Discovery Engine", btn_bt: "🕰️ Historical Backtest",
     dash_btn: "📊 Open Full Offline Dashboard", explain_btn: "Explain",
   }}
 }};
@@ -849,6 +852,69 @@ async function runDiscover() {{
   }}
 }}
 
+async function runBacktest() {{
+  const btn = document.getElementById("btBtn");
+  const out = document.getElementById("discBacktestOut");
+  const tp = document.getElementById("discTargetProfile").value;
+  const yrRaw = document.getElementById("discAsOfYear").value.trim();
+  const hzRaw = document.getElementById("discHorizon").value.trim();
+  const cutoff = yrRaw ? Number(yrRaw) : 2020;
+  const horizon = hzRaw ? Number(hzRaw) : 5;
+  btn.disabled = true;
+  out.innerHTML = `<div class="disc-box">${{LANG === "zh" ? "正在执行出版年份截断历史回溯检验..." : "Running publication-cutoff historical backtest..."}}</div>`;
+  try {{
+    const res = await fetch("/api/discover/backtest", {{
+      method: "POST",
+      headers: {{ "Content-Type": "application/json" }},
+      body: JSON.stringify({{
+        cutoff_year: cutoff,
+        horizon_years: horizon,
+        target_profile: tp || null,
+        top_k: 8,
+        random_trials: 200,
+        seed: 42,
+        lang: LANG,
+      }})
+    }});
+    const d = await res.json();
+    if (!res.ok || d.error) {{
+      out.innerHTML = `<div class="disc-box" style="color:var(--err)">Error: ${{escHtml(d.error || ("HTTP " + res.status))}}</div>`;
+      return;
+    }}
+    out.innerHTML = renderBacktestHtml(d);
+  }} finally {{
+    btn.disabled = false;
+  }}
+}}
+
+function renderBacktestHtml(d) {{
+  const isZh = LANG === "zh";
+  const m = d.metrics || {{}};
+  const prec = m.precision_pct !== null && m.precision_pct !== undefined ? `${{m.precision_pct}}%` : "N/A";
+  const ci = m.precision_ci95 ? `[${{m.precision_ci95[0]}}–${{m.precision_ci95[1]}}%]` : "N/A";
+  const rand = m.random_baseline_precision !== null && m.random_baseline_precision !== undefined ? `${{(m.random_baseline_precision * 100).toFixed(1)}}%` : "N/A";
+  const lift = m.lift_over_random !== null && m.lift_over_random !== undefined ? `${{m.lift_over_random}}x` : "N/A";
+  const preds = d.predictions || [];
+  const rows = preds.length
+    ? `<table class="disc-tbl"><thead><tr><th>#</th><th>${{isZh ? "预测迁移方法" : "Predicted Method"}}</th><th>${{isZh ? "来源学科" : "Source"}}</th><th>Score</th><th>${{isZh ? "后续采用" : "Adopted?"}}</th><th>${{isZh ? "未来篇数" : "Future N"}}</th><th>${{isZh ? "滞后(年)" : "Lag"}}</th></tr></thead><tbody>${{
+        preds.map((p, i) => `<tr><td>${{i + 1}}</td><td>${{escHtml(p.source_method)}}</td><td><code>${{escHtml(p.source_profile)}}</code></td><td>${{p.score}}</td><td><span class="badge ${{p.adoption_hit ? "ft" : ""}}">${{p.adoption_hit ? "YES" : "No"}}</span></td><td>${{p.future_papers_n}}</td><td>${{p.years_to_adoption !== null && p.years_to_adoption !== undefined ? p.years_to_adoption : "-"}}</td></tr>`).join("")
+      }}</tbody></table>`
+    : `<div class="disc-sub">${{isZh ? "该截断年份前未产生可评估的跨学科新方法预测（可调整截断年份或补充语料）。" : "No novel cross-domain predictions available before this cutoff year."}}</div>`;
+  return `
+    <div class="disc-box">
+      <h3>🕰️ ${{isZh ? "历史回溯检验结果" : "Historical Backtest Result"}} (year ≤ ${{d.cutoff_year}} → ${{d.future_window[0]}}–${{d.future_window[1]}} · Target: ${{escHtml(d.target_profile || "-")}})</h3>
+      <div class="badges">
+        <span class="badge tier">Precision@K: ${{prec}} ${{ci}}</span>
+        <span class="badge">Hits: ${{m.adoption_hits ?? 0}}/${{d.evaluated_k ?? 0}}</span>
+        <span class="badge">Random: ${{rand}}</span>
+        <span class="badge">Lift: ${{lift}} (p=${{m.randomization_p_value ?? "N/A"}})</span>
+        <span class="badge">Hist: ${{d.historical_eligible_rows ?? 0}} · Fut: ${{d.future_target_rows ?? 0}}</span>
+      </div>
+      <div class="disc-sub" style="margin-top:4px">${{escHtml(d.note || "")}}</div>
+      ${{rows}}
+    </div>`;
+}}
+
 function renderDiscoveryHtml(d) {{
   const isZh = LANG === "zh";
   const tr = d.transfers || {{}};
@@ -864,9 +930,13 @@ function renderDiscoveryHtml(d) {{
   const cardsHtml = cards.length
     ? `<div class="disc-grid">${{cards.map(c => {{
         const feas = c.feasibility || {{}};
+        const ge = c.gap_evidence || {{}};
         const fClass = feas.status === "blocked_as_stated" ? "err" : (feas.status === "conditional" ? "warn" : "ft");
+        const aligned = (feas.verified_alignments || []).slice(0, 2).map(va => `<span class="badge ft">✓ ${{escHtml(va.rule_id)}}</span>`).join("");
         const conflicts = (feas.assumption_conflicts || []).slice(0, 2).map(cf => `<li><strong>[${{escHtml(cf.rule_id)}}]</strong> ${{escHtml(cf.source_assumption)}} ↔ ${{escHtml(cf.target_constraint)}}</li>`).join("");
+        const precs = (feas.precautions || []).slice(0, 2).map(pr => `<li><strong>[${{escHtml(pr.rule_id)}}]</strong> ${{escHtml(pr.check_prompt)}}</li>`).join("");
         const anchors = (c.anchors || []).slice(0, 2).map(a => `<div class="disc-anchor"><strong>[L${{a.validation_tier}} | ${{a.year || "----"}}]</strong> ${{escHtml(a.title)}} <span style="color:var(--muted)">(${{escHtml(a.journal || "-")}})</span>${{a.evidence_snippet ? `<div style="color:var(--muted);margin-top:3px">“${{escHtml(a.evidence_snippet)}}”</div>` : ""}}</div>`).join("");
+        const adjInfo = ge.adjacent_total_n !== undefined ? `<span class="badge">${{isZh ? "相邻" : "Adj"}}: ${{ge.adjacent_total_n}} (L3/L4: ${{ge.adjacent_l34_n ?? 0}})</span>` : "";
         return `
           <div class="disc-card ${{c.pure_structural_analogy ? "pure" : ""}}">
             <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
@@ -877,10 +947,14 @@ function renderDiscoveryHtml(d) {{
               <span class="badge">${{isZh ? "来源" : "From"}}: ${{escHtml(c.source_profile)}}</span>
               ${{c.pure_structural_analogy ? `<span class="badge pure">${{isZh ? "纯结构类比" : "Pure Analogy"}}</span>` : ""}}
               <span class="badge">${{escHtml(c.gap_grade_label || c.gap_grade)}}</span>
+              ${{adjInfo}}
               <span class="badge ${{fClass}}">${{escHtml(feas.status || "-")}}</span>
+              ${{aligned}}
             </div>
             ${{(c.shared_motifs || []).length ? `<div class="disc-sub"><strong>${{isZh ? "共享数学结构" : "Shared Motifs"}}:</strong> ${{c.shared_motifs.map(m => escHtml(m.label)).join(" · ")}}</div>` : ""}}
+            ${{ge.reason ? `<div class="disc-sub">${{escHtml(ge.reason)}}</div>` : ""}}
             ${{conflicts ? `<ul style="margin:2px 0 2px 16px;padding:0;font-size:12px;color:#fcd34d">${{conflicts}}</ul>` : ""}}
+            ${{precs ? `<ul style="margin:2px 0 2px 16px;padding:0;font-size:11.5px;color:#93c5fd">${{precs}}</ul>` : ""}}
             ${{anchors}}
           </div>`;
       }}).join("")}}</div>`
@@ -1047,13 +1121,26 @@ def create_server(
 
                 if parsed.path == "/api/discover":
                     q = (qs.get("q") or [""])[0]
-                    tp = (qs.get("target_profile") or [""])[0] or None
+                    tp = (qs.get("target_profile") or [""])[0].strip() or None
                     req_lang = (qs.get("lang") or [default_lang])[0]
                     pure_only = (qs.get("pure_only") or ["0"])[0] == "1"
-                    top_k = min(30, max(1, int((qs.get("top_k") or ["8"])[0])))
-                    max_cand = min(10000, max(200, int((qs.get("max_candidates") or ["2500"])[0])))
+                    try:
+                        top_k = min(30, max(1, int((qs.get("top_k") or ["8"])[0])))
+                        max_cand = min(10000, max(200, int((qs.get("max_candidates") or ["2500"])[0])))
+                    except ValueError:
+                        self._send_json({"error": "Invalid integer parameter for top_k or max_candidates"}, status=HTTPStatus.BAD_REQUEST)
+                        return
                     as_of_raw = (qs.get("as_of_year") or [""])[0].strip()
-                    as_of_yr = int(as_of_raw) if as_of_raw.isdigit() else None
+                    as_of_yr: int | None = None
+                    if as_of_raw:
+                        try:
+                            as_of_yr = int(as_of_raw)
+                        except ValueError:
+                            self._send_json({"error": f"Invalid as_of_year: {as_of_raw!r} (expected integer 1900-2030)"}, status=HTTPStatus.BAD_REQUEST)
+                            return
+                        if not (1900 <= as_of_yr <= 2030):
+                            self._send_json({"error": f"as_of_year out of valid range 1900-2030: {as_of_yr}"}, status=HTTPStatus.BAD_REQUEST)
+                            return
                     conn = connect(resolved_db, readonly=True)
                     try:
                         res = run_discovery(
@@ -1164,12 +1251,22 @@ def create_server(
                     return
 
                 if parsed.path == "/api/discover/backtest":
-                    cutoff = int(body.get("cutoff_year") or 2020)
-                    horizon = min(15, max(1, int(body.get("horizon_years") or 5)))
-                    tp = body.get("target_profile") or None
-                    top_k = min(30, max(1, int(body.get("top_k") or 10)))
-                    trials = min(1000, max(20, int(body.get("random_trials") or 200)))
-                    seed = int(body.get("seed") or 42)
+                    try:
+                        cutoff_raw = body.get("cutoff_year", 2020)
+                        cutoff = int(cutoff_raw) if cutoff_raw is not None and str(cutoff_raw).strip() != "" else 2020
+                        horizon = min(15, max(1, int(body.get("horizon_years", 5) if body.get("horizon_years") is not None else 5)))
+                        top_k = min(30, max(1, int(body.get("top_k", 10) if body.get("top_k") is not None else 10)))
+                        max_cand = min(10000, max(200, int(body.get("max_candidates", 2500) if body.get("max_candidates") is not None else 2500)))
+                        trials = min(1000, max(20, int(body.get("random_trials", 200) if body.get("random_trials") is not None else 200)))
+                        seed_raw = body.get("seed", 42)
+                        seed = int(seed_raw) if seed_raw is not None and str(seed_raw).strip() != "" else 42
+                    except (TypeError, ValueError) as exc:
+                        self._send_json({"error": f"Invalid numeric parameter: {exc}"}, status=HTTPStatus.BAD_REQUEST)
+                        return
+                    if not (1900 <= cutoff <= 2030):
+                        self._send_json({"error": f"cutoff_year out of valid range 1900-2030: {cutoff}"}, status=HTTPStatus.BAD_REQUEST)
+                        return
+                    tp = (str(body.get("target_profile") or "").strip()) or None
                     req_lang = "en" if body.get("lang") == "en" else "zh"
                     conn = connect(resolved_db, readonly=True)
                     try:
@@ -1179,6 +1276,7 @@ def create_server(
                             horizon_years=horizon,
                             target_profile=tp,
                             top_k=top_k,
+                            max_candidates=max_cand,
                             random_trials=trials,
                             seed=seed,
                             lang=req_lang,

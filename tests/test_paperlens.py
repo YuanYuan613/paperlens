@@ -1249,6 +1249,331 @@ class PaperLensTestSuite(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_v061_p0_default_auto_routing_cli_and_web_en_zh(self):
+        """v0.6.1 P0-1: Default discover without --target-profile MUST NOT crash and MUST route EN/ZH queries accurately."""
+        import threading
+        import urllib.parse
+        import urllib.request
+        from paperlens.discover import run_discovery
+        from paperlens.motifs import rebuild_discovery_motifs
+        from paperlens.web import create_server
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "autoroute.sqlite"
+            conn = connect(db_path)
+            try:
+                ensure_schema(conn, with_fts=True)
+                ts = now_iso()
+                rows = [
+                    ("doi:10.61/s.1", "safety_evacuation", 2022, "Hospital ICU emergency evacuation routing under finite bed capacity", "Evacuating critical patients with limited ambulances and triage.", "Agent-Based Simulation", 2),
+                    ("doi:10.61/e.1", "engineering_energy_robotics", 2023, "Blocking flowshop scheduling with finite buffer capacity", "Job shop scheduling with finite intermediate buffers prevents blocking.", "Mathematical Optimization / Scheduling", 4),
+                    ("doi:10.61/a.1", "ai_cs_systems", 2023, "Backpressure reinforcement learning for congested queues", "Dynamic queue control with fairness and starvation prevention.", "Reinforcement Learning", 4),
+                ]
+                for pid, prof, yr, title, abs_t, meth, tier in rows:
+                    conn.execute(
+                        "INSERT INTO papers (paper_id,doi,title,authors,year,journal,journal_group,domain_tag,abstract,cited_by_count,fulltext_source,imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (pid, pid.replace("doi:", ""), title, "A. Test", yr, "J", "J", prof, abs_t, 10, "none", ts),
+                    )
+                    conn.execute(
+                        "INSERT INTO paper_analyses (paper_id,profile_id,analyzer_version,evidence_scope,method_primary,method_tags_json,validation_tier,validation_label,validation_evidence,primary_outcome,theoretical_lens,causal_or_design,sensitivity_rigor,open_science_tier,code_repo_detected,code_urls_json,ethics_irb_detected,limitations_json,claim_calibration,domain_metrics_json,evidence_snippets_json,confidence,source_layer,analyzed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (pid, prof, "0.6.1", "abstract", meth, "[]", tier, f"L{tier}", "", "Efficiency", "", "", "Sensitivity", "Public Code", 1, "[]", 0, "[]", "Balanced", "{}", "{}", 0.85, "auto", ts),
+                    )
+                rebuild_discovery_motifs(conn)
+                conn.commit()
+
+                # Direct Python call with target_profile=None (EN and ZH queries)
+                res_en = run_discovery(conn, query="hospital ICU evacuation under finite receiving capacity and fairness", target_profile=None, top_k=5)
+                self.assertEqual(res_en["target_profile"], "safety_evacuation")
+                self.assertGreaterEqual(len(res_en["transfers"]["transfer_cards"]), 1)
+
+                res_zh = run_discovery(conn, query="在有限接收容量和设备约束下，如何优化医院危重患者应急疏散并兼顾公平性？", target_profile=None, top_k=5, lang="zh")
+                self.assertEqual(res_zh["target_profile"], "safety_evacuation")
+                self.assertGreaterEqual(len(res_zh["transfers"]["transfer_cards"]), 1)
+                # Ensure ZH colloquialisms trigger motifs
+                zh_motif_keys = {m["key"] for m in res_zh["transfers"]["query_motifs"]}
+                self.assertIn("constrained_capacity_blocking", zh_motif_keys)
+                self.assertIn("priority_fairness_starvation", zh_motif_keys)
+            finally:
+                conn.close()
+
+            # Web API default auto-routing (no target_profile param)
+            srv = create_server(db_path, host="127.0.0.1", port=0, lang="zh")
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                q_enc = urllib.parse.quote("医院危重患者疏散排队拥堵与公平性")
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/discover?q={q_enc}&lang=zh", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    data = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(data["target_profile"], "safety_evacuation")
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_v061_p0_future_new_profile_quota_and_override_reanalysis_invariance(self):
+        """v0.6.1 P0-2: Appending 211+ papers with brand-new future profiles AND materialized manual overrides + re-analysis MUST NOT change `as_of_year=2020` outputs."""
+        from paperlens.discover import run_discovery
+        from paperlens.motifs import rebuild_discovery_motifs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "strict_invariance.sqlite"
+            conn = connect(db_path)
+            try:
+                ensure_schema(conn, with_fts=True)
+                ts = now_iso()
+                # Create 220 historical papers across 2 source profiles + 1 target profile (> max_candidates=200 to trigger two-stage shortlist!)
+                for i in range(15):
+                    pid = f"doi:10.61/tgt.{i}"
+                    conn.execute(
+                        "INSERT INTO papers (paper_id,doi,title,authors,year,journal,journal_group,domain_tag,abstract,cited_by_count,fulltext_source,imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (pid, f"10.61/tgt.{i}", f"Hospital evacuation bottleneck simulation {i}", "A. Tgt", 2018 + (i % 3), "Safety Science", "Safety Science", "safety_evacuation",
+                         "Agent-based simulation of hospital evacuation with finite receiving capacity and wheelchair priority.", 5, "none", ts),
+                    )
+                for i in range(110):
+                    pid = f"doi:10.61/eng.{i}"
+                    conn.execute(
+                        "INSERT INTO papers (paper_id,doi,title,authors,year,journal,journal_group,domain_tag,abstract,cited_by_count,fulltext_source,imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (pid, f"10.61/eng.{i}", f"Blocking flowshop scheduling with finite buffers {i}", "B. Eng", 2017 + (i % 4), "IISE", "IISE", "engineering_energy_robotics",
+                         "Mixed integer linear programming for blocking flowshop with finite buffer capacity and real-world factory field validation.", 10, "none", ts),
+                    )
+                for i in range(110):
+                    pid = f"doi:10.61/cs.{i}"
+                    conn.execute(
+                        "INSERT INTO papers (paper_id,doi,title,authors,year,journal,journal_group,domain_tag,abstract,cited_by_count,fulltext_source,imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (pid, f"10.61/cs.{i}", f"Backpressure reinforcement learning for fair queue routing {i}", "C. CS", 2017 + (i % 4), "IEEE", "IEEE", "ai_cs_systems",
+                         "Reinforcement learning backpressure routing with finite buffers and tail-risk fairness evaluated on real-world datacenter trace.", 15, "none", ts),
+                    )
+                conn.commit()
+                run_batch_analysis(conn, db_path, rebuild_fts=True)
+
+                before = run_discovery(
+                    conn,
+                    query="hospital evacuation finite receiving capacity blocking fairness",
+                    target_profile="safety_evacuation",
+                    as_of_year=2020,
+                    max_candidates=200,
+                    top_k=6,
+                )
+                self.assertEqual(before["scale_metadata"]["retrieval_mode"], "two_stage_motif_historical")
+
+                # 1. Insert 60 future (2023-2025) papers in BRAND-NEW profiles that did not exist in <= 2020!
+                for idx, new_prof in enumerate(["materials_chemistry_physics", "economics_finance_management", "climate_earth_ecology"]):
+                    for j in range(20):
+                        pid = f"doi:10.61/fut.{idx}.{j}"
+                        conn.execute(
+                            "INSERT INTO papers (paper_id,doi,title,authors,year,journal,journal_group,domain_tag,abstract,cited_by_count,fulltext_source,imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (pid, f"10.61/fut.{idx}.{j}", f"Future {new_prof} blocking finite buffer fairness model {j}", "D. Fut", 2024, "Nature", "Nature", new_prof,
+                             "Blocking finite capacity queue and CVaR tail-risk fairness under dynamic surge disruptions.", 99999, "none", ts),
+                        )
+
+                # 2. Apply post-hoc manual overrides on historical <=2020 papers AND run full batch re-analysis (materializing overrides into paper_analyses!)
+                conn.execute(
+                    "INSERT OR REPLACE INTO manual_overrides (paper_id, field_name, field_value, note, updated_at) VALUES (?,?,?,?,?)",
+                    ("doi:10.61/eng.0", "validation_tier", "0", "post-hoc manual downgrade", ts),
+                )
+                conn.execute(
+                    "INSERT OR REPLACE INTO manual_overrides (paper_id, field_name, field_value, note, updated_at) VALUES (?,?,?,?,?)",
+                    ("doi:10.61/cs.0", "method_primary", "Quantum Annealing", "post-hoc manual method relabel", ts),
+                )
+                conn.execute("UPDATE papers SET cited_by_count = cited_by_count + 99999 WHERE year <= 2020")
+                conn.commit()
+                run_batch_analysis(conn, db_path, rebuild_fts=True)
+
+                after = run_discovery(
+                    conn,
+                    query="hospital evacuation finite receiving capacity blocking fairness",
+                    target_profile="safety_evacuation",
+                    as_of_year=2020,
+                    max_candidates=200,
+                    top_k=6,
+                )
+
+                # Total corpus rows, temporal eligible rows, candidate pool, channels, cards, and gaps MUST be bit-for-bit identical!
+                self.assertEqual(before["scale_metadata"]["total_corpus_rows"], after["scale_metadata"]["total_corpus_rows"])
+                self.assertEqual(before["scale_metadata"]["temporal_eligible_rows"], after["scale_metadata"]["temporal_eligible_rows"])
+                self.assertEqual(before["scale_metadata"]["candidate_pool_size"], after["scale_metadata"]["candidate_pool_size"])
+                self.assertEqual(before["scale_metadata"]["candidate_channels"], after["scale_metadata"]["candidate_channels"])
+                self.assertEqual(
+                    [(c["source_profile"], c["method_concept_id"], c["score"], c["gap_grade"]) for c in before["transfers"]["transfer_cards"]],
+                    [(c["source_profile"], c["method_concept_id"], c["score"], c["gap_grade"]) for c in after["transfers"]["transfer_cards"]],
+                )
+                self.assertEqual(before["gaps"]["cross_profile_method_gaps"], after["gaps"]["cross_profile_method_gaps"])
+            finally:
+                conn.close()
+
+    def test_v061_p1_honest_l0_gap_grading_and_f01_f08_polarity_guardrails(self):
+        """v0.6.1 P1-3 & P1-4: L0 adjacent leads are never called L3/L4 validated; F01-F08 guardrails respect negation & verified alignments."""
+        from paperlens.discover import grade_gap
+        from paperlens.motifs import assess_transfer_feasibility
+
+        # 1. L0-only adjacent leads MUST NOT claim L3/L4 validation!
+        g_en, reason_en = grade_gap(
+            direct_n=0, adjacent_total_n=5, adjacent_l34_n=0,
+            target_n=30, fulltext_n=10, represented_years=5, text_coverage=0.9, lang="en",
+        )
+        self.assertEqual(g_en, "adjacent_only")
+        self.assertIn("0 at L3/L4", reason_en)
+        self.assertNotIn("validated", reason_en.lower())
+
+        g_zh, reason_zh = grade_gap(
+            direct_n=0, adjacent_total_n=4, adjacent_l34_n=0,
+            target_n=30, fulltext_n=10, represented_years=5, text_coverage=0.9, lang="zh",
+        )
+        self.assertEqual(g_zh, "adjacent_only")
+        self.assertIn("0 篇达到 L3/L4", reason_zh)
+
+        # 2. F01 negation / alignment: "non-preemptive" + "finite buffers" + "CVaR" + "fairness" -> verified_alignments, ZERO false conflicts!
+        feas_aligned = assess_transfer_feasibility(
+            source_text=(
+                "We formulate a non-preemptive blocking flowshop with strictly finite buffer capacity, "
+                "real-time online dispatch, CVaR tail-risk constraints, and Jain's fairness index under heterogeneous servers."
+            ),
+            target_text="Hospital critical patient evacuation under finite receiving capacity, tail risk, and fairness.",
+            source_profile="engineering_energy_robotics",
+            target_profile="safety_evacuation",
+            shared_motifs=["constrained_capacity_blocking", "priority_fairness_starvation"],
+            lang="en",
+        )
+        self.assertEqual(feas_aligned["assumption_conflicts"], [])
+        self.assertEqual(feas_aligned["status"], "plausible")
+        aligned_ids = {va["rule_id"] for va in feas_aligned["verified_alignments"]}
+        self.assertIn("F01", aligned_ids)
+        self.assertIn("F02", aligned_ids)
+        self.assertIn("F03", aligned_ids)
+        self.assertIn("F04", aligned_ids)
+
+        # 3. Real conflict: source explicitly allows preemptive dropping & unlimited buffers -> HIGH conflicts -> blocked_as_stated!
+        feas_conflict = assess_transfer_feasibility(
+            source_text="Our preemptive job scheduling algorithm assumes unlimited buffers and optimizes expected delay only.",
+            target_text="Non-preemptive ICU patient evacuation with finite receiving capacity and extreme tail risk.",
+            source_profile="ai_cs_systems",
+            target_profile="safety_evacuation",
+            shared_motifs=["constrained_capacity_blocking"],
+            lang="en",
+        )
+        conflict_ids = {cf["rule_id"] for cf in feas_conflict["assumption_conflicts"]}
+        self.assertIn("F01", conflict_ids)
+        self.assertIn("F02", conflict_ids)
+        self.assertIn("F03", conflict_ids)
+        self.assertEqual(feas_conflict["status"], "blocked_as_stated")
+
+    def test_v061_p1_concatenated_doi_and_comma_author_both_order_merge(self):
+        """v0.6.1 P1-5: Concatenated `doi:10.1016/...` and comma-separated PDF author lines merge cleanly in BOTH import orders."""
+        from paperlens.ingest import _clean_pdf_metadata, _extract_author_surnames, _upsert_paper
+        from paperlens.schema import norm_doi
+
+        # 1. Concatenated DOI extraction & norm_doi cleanup
+        self.assertEqual(norm_doi("doi:10.1016/j.ssci.2024.106500."), "10.1016/j.ssci.2024.106500")
+        self.assertEqual(norm_doi("https://doi.org/10.1007/s11069-024-06500-1)"), "10.1007/s11069-024-06500-1")
+        _, _, _, doi_hit = _clean_pdf_metadata(
+            "Safety Science\ndoi:10.1016/j.ssci.2024.106500\nHospital Evacuation Coordination Under Surge\nJane Müller, John Smith",
+            "",
+            "Full text body.",
+        )
+        self.assertEqual(doi_hit, "10.1016/j.ssci.2024.106500")
+
+        # 2. Comma-separated PDF authors & diacritics match RIS inverted authors
+        pdf_sn = _extract_author_surnames("Jane Müller, John Smith, and Alice Zhang")
+        ris_sn = _extract_author_surnames("Muller, Jane; Smith, John; Zhang, Alice")
+        self.assertEqual(pdf_sn, {"muller", "smith", "zhang"})
+        self.assertEqual(ris_sn, {"muller", "smith", "zhang"})
+
+        # 3. Both-order merge (RIS -> PDF and PDF -> RIS) with NO DOI, identical title, comma vs semicolon authors
+        for order in ("ris_first", "pdf_first"):
+            with tempfile.TemporaryDirectory() as tmp:
+                conn = connect(Path(tmp) / f"{order}.sqlite")
+                try:
+                    ensure_schema(conn, with_fts=True)
+                    ris_rec = {
+                        "title": "Coordinated Wheelchair Evacuation Under Limited Hospital Receiving Capacity",
+                        "authors": "Muller, Jane; Smith, John; Zhang, Alice",
+                        "year": 2024,
+                        "journal": "Safety Science",
+                        "abstract": "Detailed RIS abstract about coordinated wheelchair evacuation.",
+                    }
+                    pdf_rec = {
+                        "paper_id": "pdf:abc123456789",
+                        "title": "Coordinated Wheelchair Evacuation Under Limited Hospital Receiving Capacity",
+                        "authors": "Jane Müller, John Smith, Alice Zhang",
+                        "year": 2024,
+                        "fulltext_source": "local_pdf",
+                        "fulltext_path": "raw_fulltext/pdf_ingest/test.txt",
+                        "fulltext_chars": 15000,
+                    }
+                    first, second = (ris_rec, pdf_rec) if order == "ris_first" else (pdf_rec, ris_rec)
+                    self.assertEqual(_upsert_paper(conn, first), "inserted")
+                    self.assertEqual(_upsert_paper(conn, second), "merged")
+                    rows = conn.execute("SELECT title, journal, fulltext_source, fulltext_chars FROM papers").fetchall()
+                    self.assertEqual(len(rows), 1)
+                    self.assertEqual(rows[0]["journal"], "Safety Science")
+                    self.assertEqual(rows[0]["fulltext_source"], "local_pdf")
+                    self.assertEqual(rows[0]["fulltext_chars"], 15000)
+                finally:
+                    conn.close()
+
+    def test_v061_frontier_sparse_window_and_web_backtest_validation(self):
+        """v0.6.1 P2: Frontier spillovers handle 1-year windows safely; Web Studio exposes backtest UI and returns HTTP 400 on invalid cutoff years."""
+        import threading
+        import urllib.error
+        import urllib.request
+        from paperlens.discover import discover_frontier_spillovers
+        from paperlens.web import create_server
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "edge_web.sqlite"
+            conn = connect(db_path)
+            try:
+                ensure_schema(conn, with_fts=True)
+                ts = now_iso()
+                # Single-year corpus (all 2024)
+                conn.execute(
+                    "INSERT INTO papers (paper_id,doi,title,authors,year,journal,journal_group,domain_tag,abstract,cited_by_count,fulltext_source,imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    ("doi:10.61/y.1", "10.61/y.1", "Single year evacuation model", "A. One", 2024, "J", "J", "safety_evacuation", "Finite capacity evacuation.", 5, "none", ts),
+                )
+                conn.execute(
+                    "INSERT INTO paper_analyses (paper_id,profile_id,analyzer_version,evidence_scope,method_primary,method_tags_json,validation_tier,validation_label,validation_evidence,primary_outcome,theoretical_lens,causal_or_design,sensitivity_rigor,open_science_tier,code_repo_detected,code_urls_json,ethics_irb_detected,limitations_json,claim_calibration,domain_metrics_json,evidence_snippets_json,confidence,source_layer,analyzed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    ("doi:10.61/y.1", "safety_evacuation", "0.6.1", "abstract", "Agent-Based Simulation", "[]", 2, "L2", "", "Efficiency", "", "", "None", "None", 0, "[]", 0, "[]", "Balanced", "{}", "{}", 0.7, "auto", ts),
+                )
+                conn.commit()
+                fr = discover_frontier_spillovers(conn, target_profile="safety_evacuation")
+                self.assertEqual(fr["spillovers"], [])
+                self.assertEqual(fr["target_profile"], "safety_evacuation")
+            finally:
+                conn.close()
+
+            srv = create_server(db_path, host="127.0.0.1", port=0, lang="en")
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                # 1. HTML includes inline Backtest button & runBacktest()
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as resp:
+                    html = resp.read().decode("utf-8")
+                    self.assertIn("runBacktest()", html)
+                    self.assertIn("discBacktestOut", html)
+
+                # 2. Malformed as_of_year -> HTTP 400 (never silently falls back to live corpus!)
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}/api/discover?as_of_year=abc", timeout=5)
+                self.assertEqual(ctx.exception.code, 400)
+
+                # 3. Valid POST /api/discover/backtest with seed=0 returns 200 and clean null precision when evaluated_k==0
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/discover/backtest",
+                    data=json.dumps({"cutoff_year": 2020, "horizon_years": 5, "seed": 0, "lang": "en"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    bt = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(bt["evaluated_k"], 0)
+                    self.assertIsNone(bt["metrics"]["precision_at_k"])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

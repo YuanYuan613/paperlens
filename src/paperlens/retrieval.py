@@ -315,8 +315,11 @@ class TfidfMatcher:
         for doc_id, d_unit in zip(self.doc_ids, self.tf_vecs):
             if not d_unit:
                 continue
-            sim = sum(q_unit[k] * d_unit[k] for k in q_unit.keys() & d_unit.keys())
+            shared_terms = sorted(q_unit.keys() & d_unit.keys())
+            if not shared_terms:
+                continue
+            sim = math.fsum(q_unit[k] * d_unit[k] for k in shared_terms)
             if sim > 0.0:
                 scored.append((doc_id, round(sim, 4)))
-        scored.sort(key=lambda x: -x[1])
+        scored.sort(key=lambda x: (-x[1], x[0]))
         return scored[:top_k]

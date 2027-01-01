@@ -494,6 +494,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def cmd_discover(args: argparse.Namespace) -> int:
+    if getattr(args, "profiles_config", None):
+        register_profile_overrides(args.profiles_config)
     db_path = Path(args.db)
     if args.rebuild_motifs:
         conn_w = connect(db_path, readonly=False)
@@ -528,13 +530,24 @@ def cmd_discover(args: argparse.Namespace) -> int:
                 out_str = json.dumps(res, ensure_ascii=False, indent=2)
             else:
                 m = res["metrics"]
+                p_pct_s = f"{m['precision_pct']}%" if m["precision_pct"] is not None else "N/A"
+                ci_s = (
+                    f"[{m['precision_ci95'][0]}–{m['precision_ci95'][1]}%]"
+                    if m["precision_ci95"] is not None
+                    else "N/A"
+                )
+                rand_s = (
+                    f"{round(m['random_baseline_precision'] * 100, 1)}%"
+                    if m["random_baseline_precision"] is not None
+                    else "N/A"
+                )
                 lines = [
                     f"# PaperLens Historical Discovery Backtest (`year <= {res['cutoff_year']}` → `{res['future_window'][0]}–{res['future_window'][1]}`)",
                     "",
                     f"- **Target Profile**: `{res['target_profile']}` | **Historical Eligible**: {res['historical_eligible_rows']:,} | **Future Target Papers**: {res['future_target_rows']:,}",
                     f"- **Opportunity Universe**: {res['opportunity_universe_size']} concepts | **Evaluated Top-K**: {res['evaluated_k']}",
-                    f"- **Precision@K**: **{m['precision_pct']}%** (95% Wilson CI: [{m['precision_ci95'][0]}–{m['precision_ci95'][1]}%], hits={m['adoption_hits']}/{res['evaluated_k']})",
-                    f"- **Random Baseline**: {round(m['random_baseline_precision']*100, 1)}% | **Lift**: `{m['lift_over_random']}` | **Randomization p**: `{m['randomization_p_value']}`",
+                    f"- **Precision@K**: **{p_pct_s}** (95% Wilson CI: {ci_s}, hits={m['adoption_hits']}/{res['evaluated_k']})",
+                    f"- **Random Baseline**: {rand_s} | **Lift**: `{m['lift_over_random']}` | **Randomization p**: `{m['randomization_p_value']}`",
                     f"- **Replicated (≥2 papers)**: {m['replicated_hits']} | **L3/L4 Validated**: {m['validated_hits']} | **Median Lag**: {m['median_years_to_adoption']} yr",
                     f"- **Elapsed**: {res['elapsed_ms']} ms",
                     "",
@@ -547,7 +560,7 @@ def cmd_discover(args: argparse.Namespace) -> int:
                     lines.append(
                         f"| {idx} | {p['source_method']} | `{p['source_profile']}` | {p['score']} | "
                         f"{'Yes' if p['pure_structural_analogy'] else 'No'} | "
-                        f"{'YES' if p['adoption_hit'] else 'No'} | {p['future_papers_n']} | {p['years_to_adoption'] or '-'} |"
+                        f"{'YES' if p['adoption_hit'] else 'No'} | {p['future_papers_n']} | {p['years_to_adoption'] if p['years_to_adoption'] is not None else '-'} |"
                     )
                 out_str = "\n".join(lines) + "\n"
         else:
@@ -721,11 +734,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_dis.add_argument("query", nargs="?", default="", help="Optional research question or problem description (EN or ZH)")
     p_dis.add_argument("--manuscript", default=None, help="Optional local manuscript (.md/.txt) to extract structural problem motifs from")
     p_dis.add_argument("--target-profile", default=None, help="Target domain profile ID (auto-routed if omitted)")
+    p_dis.add_argument("--profiles-config", default=None, help="Optional JSON file extending routing hints or custom profiles")
     p_dis.add_argument("--exclude-profiles", default="", help="Comma-separated source profile IDs to exclude")
     p_dis.add_argument("--top-k", type=int, default=8, help="Maximum transfer cards / gap rows per section")
     p_dis.add_argument("--max-candidates", type=int, default=2500, help="Bounded candidate shortlist size (keeps 100k-500k+ corpora fast & low-RAM)")
     p_dis.add_argument("--pure-analogies-only", action="store_true", help="Return only pure structural analogies (high motif overlap, low surface jargon overlap)")
-    p_dis.add_argument("--as-of-year", type=int, default=None, help="Leakage-free temporal cutoff (restrict to year <= cutoff, disables citations)")
+    p_dis.add_argument("--as-of-year", type=int, default=None, help="Publication-cutoff temporal filter (year <= cutoff, disables citations & post-hoc overrides)")
     p_dis.add_argument("--backtest", action="store_true", help="Run reproducible historical backtest predicting post-cutoff cross-disciplinary adoption")
     p_dis.add_argument("--horizon-years", type=int, default=5, help="Future evaluation window length for --backtest (default: 5 years)")
     p_dis.add_argument("--random-trials", type=int, default=300, help="Randomization trials for --backtest baseline")

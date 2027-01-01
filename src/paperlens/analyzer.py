@@ -23,7 +23,7 @@ from .schema import (
 )
 from .sections import ParsedPaper, find_snippet, parse_document, strip_references
 
-ANALYZER_VERSION = "0.6.0"
+ANALYZER_VERSION = "0.6.1"
 
 STRONG_CLAIM_RE = re.compile(
     r"\b(proves?|guarantees?|eliminates?|solves? (?:the|all)|optimal solution|universally|always outperforms|first to solve|definitive proof)\b",
@@ -539,15 +539,27 @@ def run_batch_analysis(
     profiles_counter: dict[str, int] = {}
     scope_counter: dict[str, int] = {"fulltext": 0, "abstract": 0, "metadata": 0}
     records_to_write: list[tuple[Any, ...]] = []
+    auto_snapshots_to_write: list[tuple[Any, ...]] = []
     dims_to_write: list[tuple[Any, ...]] = []
 
     for row in rows:
         res = analyze_paper(row, data_root, profile_override=profile_override)
+        # Preserve raw automated fields before applying manual overrides so historical cutoff backtests stay invariant
+        raw_auto = (
+            res.paper_id,
+            res.profile_id,
+            res.method_primary,
+            res.validation_tier,
+            res.validation_label,
+            res.primary_outcome,
+            res.claim_calibration,
+        )
         # Apply manual overrides (manual > auto)
         ov = overrides.get(res.paper_id)
         source_layer = res.source_layer
         if ov:
             source_layer = "manual_override"
+            auto_snapshots_to_write.append(raw_auto)
             if "method_primary" in ov:
                 res.method_primary = ov["method_primary"]
             if "validation_tier" in ov:
@@ -616,6 +628,15 @@ def run_batch_analysis(
            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         records_to_write,
     )
+
+    if auto_snapshots_to_write and has_table(conn, "paper_analysis_auto_values"):
+        conn.executemany(
+            """INSERT OR REPLACE INTO paper_analysis_auto_values (
+                   paper_id, profile_id, method_primary, validation_tier,
+                   validation_label, primary_outcome, claim_calibration
+               ) VALUES (?,?,?,?,?,?,?)""",
+            auto_snapshots_to_write,
+        )
 
     # Populate paperlens_6d multi-dimension scores non-destructively (preserving manual_override / custom frameworks)
     if dims_to_write:

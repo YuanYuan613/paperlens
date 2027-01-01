@@ -6,7 +6,7 @@ corpora (100,000-500,000+ papers) with strictly zero third-party dependencies:
   - Pillar 2: L3 Structural Mechanism Method-Transfer & L4 Feasibility Guardrails (Dual-channel bounded shortlist)
   - Pillar 3: Cross-Disciplinary Emerging Frontier Spillovers (Exact Fisher / Wilson statistical tests)
   - Pillar 4: Evidence-Chain & Reproducibility Self-Check Radar + High-Rigor Benchmark Exemplars
-  - Reproducible Leakage-Free Historical Backtesting (`as_of_year` + `backtest_discovery`)
+  - Reproducible Publication-Cutoff Historical Backtesting (`as_of_year` + `backtest_discovery`)
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import math
 import random
 import re
 import sqlite3
+import statistics
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -100,9 +101,68 @@ def _temporal_clause(as_of_year: int | None, alias: str = "p") -> tuple[str, lis
     return f" AND {alias}.year IS NOT NULL AND {alias}.year BETWEEN 1900 AND ? ", [int(as_of_year)]
 
 
+def _canonical_concept(row: sqlite3.Row | dict[str, Any]) -> tuple[str, str] | None:
+    """Unified canonical method resolver shared across target counts, transfer cards, gaps, and backtests."""
+    primary = row["method_primary"]
+    if _is_unspecified(primary):
+        return None
+    tags = _parse_json_list(row["method_tags_json"]) if "method_tags_json" in row.keys() else []
+    title = (row["title"] or "") if "title" in row.keys() else ""
+    return canonicalize_method(primary, tags, title)
+
+
+def _prepare_query_text(query: str = "", manuscript_path: str | Path | None = None) -> tuple[str, bool]:
+    query_text = (query or "").strip()
+    has_user_input = bool(query_text)
+    if manuscript_path:
+        mp = Path(manuscript_path)
+        if mp.is_file():
+            snippet = mp.read_text(encoding="utf-8", errors="replace")[:15_000].strip()
+            if snippet:
+                query_text = (query_text + "\n" + snippet).strip()
+                has_user_input = True
+    return query_text, has_user_input
+
+
+def _resolve_target_profile(
+    conn: sqlite3.Connection,
+    *,
+    target_profile: str | None = None,
+    query_text: str = "",
+    as_of_year: int | None = None,
+) -> str:
+    """Deterministically resolve the target domain profile from explicit arg, query text, or eligible corpus."""
+    tp = (target_profile or "").strip()
+    if tp and tp.lower() != "auto":
+        return tp
+    if query_text.strip():
+        routed_prof = route_profile(
+            domain_tag=None,
+            journal_group=None,
+            journal=None,
+            title=query_text[:300],
+            abstract=query_text[:2500],
+        )
+        return routed_prof.profile_id
+    cte, base_params = _base_joined_cte(conn, as_of_year)
+    top_p = conn.execute(
+        f"{cte} SELECT profile_id, COUNT(*) AS n FROM eff GROUP BY profile_id ORDER BY n DESC, profile_id ASC LIMIT 1",
+        base_params,
+    ).fetchone()
+    return top_p["profile_id"] if top_p else "interdisciplinary_science"
+
+
 def _base_joined_cte(conn: sqlite3.Connection, as_of_year: int | None = None) -> tuple[str, list[Any]]:
-    """Build a SQLite CTE exposing effective analysis columns with temporal cutoff and manual overrides."""
+    """Build a SQLite CTE exposing one deterministic canonical analysis per paper with temporal cutoff.
+
+    When `as_of_year` is set (historical publication-cutoff mode):
+      - Excludes modern `manual_overrides` rows.
+      - Restores pre-override automatic fields from `paper_analysis_auto_values` whenever overrides were
+        materialized into `paper_analyses` by `run_batch_analysis()`, guaranteeing invariance across re-analysis.
+      - Deduplicates multi-profile `paper_analyses` deterministically to one canonical row per paper.
+    """
     use_v2 = has_table(conn, "paper_analyses")
+    has_auto_sidecar = has_table(conn, "paper_analysis_auto_values")
     # Skip expensive 5x manual_overrides LEFT JOIN when manual_overrides table is empty (typical 100k+ bulk DBs)
     has_ov = False
     if has_table(conn, "manual_overrides") and (as_of_year is None):
@@ -114,6 +174,35 @@ def _base_joined_cte(conn: sqlite3.Connection, as_of_year: int | None = None) ->
     t_sql, t_params = _temporal_clause(as_of_year, "p")
 
     if use_v2:
+        # Fast-path check: avoid window-function overhead on 200k+ single-profile DBs unless multi-profile rows exist
+        has_multi = False
+        try:
+            has_multi = (
+                conn.execute(
+                    "SELECT 1 FROM paper_analyses GROUP BY paper_id HAVING COUNT(*) > 1 LIMIT 1"
+                ).fetchone()
+                is not None
+            )
+        except sqlite3.OperationalError:
+            has_multi = False
+
+        pa_source = (
+            """(
+                SELECT * FROM (
+                    SELECT pa.*,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY pa.paper_id
+                               ORDER BY CASE WHEN pa.source_layer = 'auto' THEN 0 ELSE 1 END ASC,
+                                        pa.analyzed_at DESC,
+                                        pa.profile_id ASC
+                           ) AS _rn
+                    FROM paper_analyses pa
+                ) WHERE _rn = 1
+            )"""
+            if has_multi
+            else "paper_analyses"
+        )
+
         if use_ov:
             cte = f"""
             WITH eff AS (
@@ -137,7 +226,7 @@ def _base_joined_cte(conn: sqlite3.Connection, as_of_year: int | None = None) ->
                     pa.evidence_snippets_json,
                     COALESCE(pa.confidence, 0.0) AS confidence
                 FROM papers p
-                JOIN paper_analyses pa ON p.paper_id = pa.paper_id
+                JOIN {pa_source} pa ON p.paper_id = pa.paper_id
                 LEFT JOIN manual_overrides ov_m ON ov_m.paper_id = p.paper_id AND ov_m.field_name = 'method_primary'
                 LEFT JOIN manual_overrides ov_t ON ov_t.paper_id = p.paper_id AND ov_t.field_name = 'validation_tier'
                 LEFT JOIN manual_overrides ov_l ON ov_l.paper_id = p.paper_id AND ov_l.field_name = 'validation_label'
@@ -146,8 +235,57 @@ def _base_joined_cte(conn: sqlite3.Connection, as_of_year: int | None = None) ->
                 WHERE 1=1 {t_sql}
             )
             """
+        elif as_of_year is not None and has_auto_sidecar:
+            # Publication-cutoff mode: restore pre-override automatic values even if overrides were materialized!
+            cte = f"""
+            WITH eff AS (
+                SELECT
+                    p.paper_id, p.doi, p.title, p.authors, p.year, p.journal,
+                    p.journal_group, p.domain_tag, p.subtopic_tag,
+                    COALESCE(p.cited_by_count, 0) AS cited_by_count,
+                    p.abstract, p.fulltext_source, p.fulltext_chars,
+                    pa.profile_id,
+                    pa.evidence_scope,
+                    COALESCE(
+                        CASE WHEN pa.source_layer = 'manual_override' AND av.paper_id IS NOT NULL
+                             THEN av.method_primary ELSE pa.method_primary END,
+                        'Unspecified'
+                    ) AS method_primary,
+                    pa.method_tags_json,
+                    COALESCE(
+                        CASE WHEN pa.source_layer = 'manual_override' AND av.paper_id IS NOT NULL
+                             THEN av.validation_tier ELSE pa.validation_tier END,
+                        0
+                    ) AS validation_tier,
+                    COALESCE(
+                        CASE WHEN pa.source_layer = 'manual_override' AND av.paper_id IS NOT NULL
+                             THEN av.validation_label ELSE pa.validation_label END,
+                        ''
+                    ) AS validation_label,
+                    COALESCE(
+                        CASE WHEN pa.source_layer = 'manual_override' AND av.paper_id IS NOT NULL
+                             THEN av.primary_outcome ELSE pa.primary_outcome END,
+                        'Unspecified'
+                    ) AS primary_outcome,
+                    pa.sensitivity_rigor,
+                    pa.open_science_tier,
+                    COALESCE(pa.code_repo_detected, 0) AS code_repo_detected,
+                    pa.limitations_json,
+                    COALESCE(
+                        CASE WHEN pa.source_layer = 'manual_override' AND av.paper_id IS NOT NULL
+                             THEN av.claim_calibration ELSE pa.claim_calibration END,
+                        'Balanced'
+                    ) AS claim_calibration,
+                    pa.evidence_snippets_json,
+                    COALESCE(pa.confidence, 0.0) AS confidence
+                FROM papers p
+                JOIN {pa_source} pa ON p.paper_id = pa.paper_id
+                LEFT JOIN paper_analysis_auto_values av
+                  ON av.paper_id = pa.paper_id AND av.profile_id = pa.profile_id
+                WHERE 1=1 {t_sql}
+            )
+            """
         else:
-            # In historical backtesting mode (`as_of_year != None`), ignore modern manual_overrides to guarantee zero future leakage.
             cte = f"""
             WITH eff AS (
                 SELECT
@@ -170,7 +308,7 @@ def _base_joined_cte(conn: sqlite3.Connection, as_of_year: int | None = None) ->
                     pa.evidence_snippets_json,
                     COALESCE(pa.confidence, 0.0) AS confidence
                 FROM papers p
-                JOIN paper_analyses pa ON p.paper_id = pa.paper_id
+                JOIN {pa_source} pa ON p.paper_id = pa.paper_id
                 WHERE 1=1 {t_sql}
             )
             """
@@ -209,33 +347,76 @@ def _base_joined_cte(conn: sqlite3.Connection, as_of_year: int | None = None) ->
 def grade_gap(
     *,
     direct_n: int,
-    adjacent_n: int,
+    adjacent_n: int | None = None,
+    adjacent_total_n: int | None = None,
+    adjacent_l34_n: int | None = None,
     target_n: int,
     fulltext_n: int,
     represented_years: int,
     text_coverage: float,
     detector_supported: bool = True,
+    lang: str = "en",
+    within_domain: bool = False,
 ) -> tuple[str, str]:
-    """Deterministic L4 5-level epistemic gap grade and transparent explanation."""
+    """Deterministic L4 5-level epistemic gap grade and honest evidence-tiered explanation."""
+    is_zh = lang == "zh"
+    adj_tot = adjacent_total_n if adjacent_total_n is not None else int(adjacent_n or 0)
+    adj_l34 = adjacent_l34_n if adjacent_l34_n is not None else adj_tot
+    if adj_tot < 0 or adj_l34 < 0 or adj_l34 > adj_tot:
+        raise ValueError(f"Invalid adjacent evidence counts: total={adj_tot}, l34={adj_l34}")
+
     if not detector_supported:
-        return "insufficient_evidence", "Method concept is not reliably detectable under current profile rules."
+        return (
+            "insufficient_evidence",
+            "当前学科规则尚不支持可靠检测该方法概念。" if is_zh else "Method concept is not reliably detectable under current profile rules.",
+        )
     if direct_n >= 10 and represented_years >= 3:
-        return "well_studied", f"{direct_n} direct papers across {represented_years} publication years in target domain."
+        return (
+            "well_studied",
+            f"目标学科跨 {represented_years} 个发表年份已有 {direct_n} 篇直接研究。"
+            if is_zh
+            else f"{direct_n} direct papers across {represented_years} publication years in target domain.",
+        )
     if direct_n > 0:
-        return "emerging_exploration", f"{direct_n} direct paper(s) observed in target domain (early exploration)."
+        return (
+            "emerging_exploration",
+            f"目标学科已观察到 {direct_n} 篇直接研究（早期探索阶段）。"
+            if is_zh
+            else f"{direct_n} direct paper(s) observed in target domain (early exploration).",
+        )
     if target_n < 15 or (fulltext_n < 3 and text_coverage < 0.60) or represented_years < 2:
         return (
             "insufficient_evidence",
-            f"Target coverage too sparse to assert absence (target_n={target_n}, fulltext_n={fulltext_n}, years={represented_years}, text_cov={round(text_coverage*100,1)}%).",
+            f"目标语料覆盖偏稀，不足以断言研究空白（target_n={target_n}, fulltext_n={fulltext_n}, years={represented_years}, text_cov={round(text_coverage*100,1)}%）。"
+            if is_zh
+            else f"Target coverage too sparse to assert absence (target_n={target_n}, fulltext_n={fulltext_n}, years={represented_years}, text_cov={round(text_coverage*100,1)}%).",
         )
-    if adjacent_n >= 2:
+    if within_domain:
         return (
-            "adjacent_only",
-            f"0 direct papers in {target_n} target records, while {adjacent_n} validated precedent(s) exist in adjacent domains.",
+            "unobserved_in_corpus",
+            f"在目标学科 {target_n} 篇文献中尚未观察到该方法与该结局指标的直接组合。"
+            if is_zh
+            else f"0 direct papers combining this method and outcome across {target_n} target records.",
         )
+    if adj_tot >= 2:
+        if adj_l34 > 0:
+            reason = (
+                f"目标学科 {target_n} 篇文献中未发现直接研究；识别到 {adj_tot} 篇相邻领域文献，其中 {adj_l34} 篇达到 L3/L4 验证等级。"
+                if is_zh
+                else f"0 direct papers in {target_n} target records; {adj_tot} adjacent-domain papers identified ({adj_l34} at L3/L4 validation tiers)."
+            )
+        else:
+            reason = (
+                f"目标学科 {target_n} 篇文献中未发现直接研究；识别到 {adj_tot} 篇相邻领域文献，其中 0 篇达到 L3/L4 验证等级（仅概念/L0–L2 级线索，仍需实证核验）。"
+                if is_zh
+                else f"0 direct papers in {target_n} target records; {adj_tot} adjacent-domain papers identified, 0 at L3/L4 validation tiers (L0–L2 leads only; requires empirical verification)."
+            )
+        return "adjacent_only", reason
     return (
         "unobserved_in_corpus",
-        f"0 direct papers in {target_n} target records and <2 adjacent precedents in the indexed corpus.",
+        f"目标学科 {target_n} 篇文献中未发现直接研究，且索引语料中相邻领域文献少于 2 篇。"
+        if is_zh
+        else f"0 direct papers in {target_n} target records and <2 adjacent papers in the indexed corpus.",
     )
 
 
@@ -259,78 +440,91 @@ def discover_research_gaps(
     """Identify under-explored (method × outcome) cells, cross-profile method gaps, and validation deficits using SQL GROUP BY."""
     cte, params = _base_joined_cte(conn, as_of_year)
 
-    # 1. Profile coverage & cross-discipline method matrix in a SINGLE SQL scan (2x faster at 200k+ papers)
-    pm_rows = conn.execute(
+    # 1. Profile coverage & distinct publication years (actual COUNT(DISTINCT year), not span!)
+    yr_rows = conn.execute(
         f"""{cte}
-        SELECT profile_id, method_primary,
+        SELECT profile_id,
                COUNT(*) AS n,
                SUM(CASE WHEN evidence_scope = 'fulltext' THEN 1 ELSE 0 END) AS ft_n,
                SUM(CASE WHEN evidence_scope IN ('fulltext', 'abstract') THEN 1 ELSE 0 END) AS txt_n,
                SUM(CASE WHEN validation_tier >= 3 THEN 1 ELSE 0 END) AS l34_n,
-               SUM(CASE WHEN code_repo_detected = 1 THEN 1 ELSE 0 END) AS code_n,
-               MIN(CASE WHEN year BETWEEN 1900 AND 2030 THEN year END) AS min_y,
-               MAX(CASE WHEN year BETWEEN 1900 AND 2030 THEN year END) AS max_y
+               COUNT(DISTINCT CASE WHEN year BETWEEN 1900 AND 2030 THEN year END) AS years_n
         FROM eff
-        GROUP BY profile_id, method_primary
+        GROUP BY profile_id
         """,
         params,
     ).fetchall()
 
-    prof_agg: dict[str, dict[str, Any]] = defaultdict(lambda: {"n": 0, "ft_n": 0, "txt_n": 0, "l34_n": 0, "min_y": 9999, "max_y": 0})
-    concept_by_profile: dict[str, dict[str, dict[str, Any]]] = defaultdict(lambda: defaultdict(lambda: {"n": 0, "l34_n": 0, "code_n": 0}))
-    concept_labels: dict[str, str] = {}
-
-    for r in pm_rows:
-        pid = r["profile_id"]
-        n = int(r["n"])
-        pa = prof_agg[pid]
-        pa["n"] += n
-        pa["ft_n"] += int(r["ft_n"] or 0)
-        pa["txt_n"] += int(r["txt_n"] or 0)
-        pa["l34_n"] += int(r["l34_n"] or 0)
-        if r["min_y"]:
-            pa["min_y"] = min(pa["min_y"], int(r["min_y"]))
-        if r["max_y"]:
-            pa["max_y"] = max(pa["max_y"], int(r["max_y"]))
-
-        if _is_unspecified(r["method_primary"]):
-            continue
-        cid, clabel = canonicalize_method(r["method_primary"])
-        concept_labels[cid] = clabel
-        cell = concept_by_profile[cid][pid]
-        cell["n"] += n
-        cell["l34_n"] += int(r["l34_n"] or 0)
-        cell["code_n"] += int(r["code_n"] or 0)
-
     profile_stats: dict[str, dict[str, Any]] = {}
-    for pid, pa in sorted(prof_agg.items(), key=lambda x: -x[1]["n"]):
-        n = pa["n"]
-        span = (pa["max_y"] - pa["min_y"] + 1) if (pa["max_y"] >= pa["min_y"] and pa["min_y"] < 9999) else 0
+    for r in sorted(yr_rows, key=lambda x: (-int(x["n"] or 0), x["profile_id"])):
+        pid = r["profile_id"]
+        n = int(r["n"] or 0)
         profile_stats[pid] = {
             "n": n,
-            "ft_n": pa["ft_n"],
-            "txt_cov": (pa["txt_n"] / n) if n else 0.0,
-            "l34_n": pa["l34_n"],
-            "l34_rate": (pa["l34_n"] / n) if n else 0.0,
-            "years_n": span,
+            "ft_n": int(r["ft_n"] or 0),
+            "txt_cov": (int(r["txt_n"] or 0) / n) if n else 0.0,
+            "l34_n": int(r["l34_n"] or 0),
+            "l34_rate": (int(r["l34_n"] or 0) / n) if n else 0.0,
+            "years_n": int(r["years_n"] or 0),
         }
 
-    focus_profile = target_profile if (target_profile and target_profile in profile_stats) else (
-        next(iter(profile_stats), None)
+    # 2. Cross-discipline method concept matrix using unified canonicalization (streamed for bounded RAM)
+    concept_by_profile: dict[str, dict[str, dict[str, Any]]] = defaultdict(
+        lambda: defaultdict(lambda: {"n": 0, "l34_n": 0, "code_n": 0, "years": set()})
     )
+    concept_labels: dict[str, str] = {}
+    cur_m = conn.execute(
+        f"{cte} SELECT profile_id, method_primary, method_tags_json, title, validation_tier, code_repo_detected, year FROM eff",
+        params,
+    )
+    while True:
+        chunk = cur_m.fetchmany(2000)
+        if not chunk:
+            break
+        for r in chunk:
+            cc = _canonical_concept(r)
+            if not cc:
+                continue
+            cid, clabel = cc
+            concept_labels[cid] = clabel
+            cell = concept_by_profile[cid][r["profile_id"]]
+            cell["n"] += 1
+            if int(r["validation_tier"] or 0) >= 3:
+                cell["l34_n"] += 1
+            if int(r["code_repo_detected"] or 0) == 1:
+                cell["code_n"] += 1
+            yr = r["year"]
+            if yr and 1900 <= int(yr) <= 2030:
+                cell["years"].add(int(yr))
+
+    # Preserve explicitly requested target_profile even if its eligible coverage is 0 (never silently substitute another domain!)
+    tp_clean = (target_profile or "").strip()
+    if tp_clean and tp_clean.lower() != "auto":
+        focus_profile = tp_clean
+    else:
+        focus_profile = next(iter(profile_stats), None)
+
+    coverage_warning: str | None = None
+    if focus_profile and focus_profile not in profile_stats:
+        coverage_warning = (
+            f"目标学科 `{focus_profile}` 在当前时间窗口/语料中暂无已分析文献，研究空白矩阵为空。"
+            if lang == "zh"
+            else f"Target profile `{focus_profile}` has 0 analyzed papers in the eligible corpus/window; target gap matrices are empty."
+        )
 
     cross_profile_gaps: list[dict[str, Any]] = []
     if focus_profile and focus_profile in profile_stats:
         ps = profile_stats[focus_profile]
         for cid, by_prof in concept_by_profile.items():
-            tgt_cell = by_prof.get(focus_profile, {"n": 0, "l34_n": 0, "code_n": 0, "years_n": 0})
+            tgt_cell = by_prof.get(focus_profile, {"n": 0, "l34_n": 0, "code_n": 0, "years": set()})
             direct_n = tgt_cell["n"]
+            direct_years = len(tgt_cell["years"]) if direct_n > 0 else ps["years_n"]
             adj_profs = [
                 (pid, c["n"], c["l34_n"])
                 for pid, c in by_prof.items()
                 if pid != focus_profile and c["n"] >= 2
             ]
-            adj_profs.sort(key=lambda x: (-x[2], -x[1]))
+            adj_profs.sort(key=lambda x: (-x[2], -x[1], x[0]))
             adj_total = sum(x[1] for x in adj_profs)
             adj_l34 = sum(x[2] for x in adj_profs)
             if adj_total < 3:
@@ -338,11 +532,13 @@ def discover_research_gaps(
 
             grade, reason = grade_gap(
                 direct_n=direct_n,
-                adjacent_n=adj_l34 if adj_l34 > 0 else adj_total,
+                adjacent_total_n=adj_total,
+                adjacent_l34_n=adj_l34,
                 target_n=ps["n"],
                 fulltext_n=ps["ft_n"],
-                represented_years=ps["years_n"],
+                represented_years=direct_years if direct_n > 0 else ps["years_n"],
                 text_coverage=ps["txt_cov"],
+                lang=lang,
             )
             if grade == "well_studied":
                 continue
@@ -372,7 +568,7 @@ def discover_research_gaps(
                 "top_source_profiles": [{"profile_id": p, "n": n, "l34_n": l34} for p, n, l34 in adj_profs[:3]],
                 "opportunity_score": opp_score,
             })
-        cross_profile_gaps.sort(key=lambda x: (GAP_PRIORITY.get(x["grade"], 9), -x["opportunity_score"]))
+        cross_profile_gaps.sort(key=lambda x: (GAP_PRIORITY.get(x["grade"], 9), -x["opportunity_score"], x["method_concept_id"]))
 
     # 3. Within-profile (Method × Primary Outcome) under-explored cells via SQL GROUP BY
     where_prof = "WHERE profile_id = ?" if focus_profile else ""
@@ -420,11 +616,14 @@ def discover_research_gaps(
                 deficit_z = (expected - obs) / max(math.sqrt(expected), 1.0)
                 grade, reason = grade_gap(
                     direct_n=obs,
-                    adjacent_n=meth_totals[m],
+                    adjacent_total_n=0,
+                    adjacent_l34_n=0,
                     target_n=ps["n"],
                     fulltext_n=ps["ft_n"],
                     represented_years=ps["years_n"],
                     text_coverage=ps["txt_cov"],
+                    lang=lang,
+                    within_domain=True,
                 )
                 method_outcome_gaps.append({
                     "profile_id": focus_profile,
@@ -438,11 +637,11 @@ def discover_research_gaps(
                     "grade_label": _format_grade(grade, lang),
                     "grade_reason": reason,
                 })
-        method_outcome_gaps.sort(key=lambda x: (-x["under_exploration_z"], x["observed_n"]))
+        method_outcome_gaps.sort(key=lambda x: (-x["under_exploration_z"], x["observed_n"], x["method"], x["outcome"]))
 
     # 4. Validation-Deficit Gaps: topics/methods with high volume but statistically low L3/L4 validation rate
     val_deficits: list[dict[str, Any]] = []
-    if total_focus >= 10 and focus_profile:
+    if total_focus >= 10 and focus_profile and focus_profile in profile_stats:
         base_n = profile_stats[focus_profile]["n"]
         base_l34 = profile_stats[focus_profile]["l34_n"]
         base_pct, _, _ = wilson_ci(base_l34, base_n)
@@ -485,10 +684,11 @@ def discover_research_gaps(
                     "fisher_p_value": fe["p_value"],
                     "deficit_pp": round(base_pct - pct, 1),
                 })
-        val_deficits.sort(key=lambda x: (-x["papers_n"] * max(0.1, (100.0 - x["l34_pct"]) / 100.0), x["l34_pct"]))
+        val_deficits.sort(key=lambda x: (-x["papers_n"] * max(0.1, (100.0 - x["l34_pct"]) / 100.0), x["l34_pct"], x["primary_outcome"]))
 
     return {
         "focus_profile": focus_profile,
+        "coverage_warning": coverage_warning,
         "profile_coverage": profile_stats,
         "cross_profile_method_gaps": cross_profile_gaps[:top_k],
         "method_outcome_gaps": method_outcome_gaps[:top_k],
@@ -505,12 +705,19 @@ def discover_research_gaps(
 # Pillar 2: L3 Cross-Disciplinary Method-Transfer Engine (Dual-Channel Bounded Shortlist)
 # ---------------------------------------------------------------------------
 
-def _ensure_motifs_index_available(conn: sqlite3.Connection) -> bool:
-    """Check whether precomputed `discovery_motifs` table has postings."""
+def _ensure_motifs_index_available(conn: sqlite3.Connection, as_of_year: int | None = None) -> bool:
+    """Check whether precomputed `discovery_motifs` table has temporally eligible postings."""
     if not has_table(conn, "discovery_motifs"):
         return False
     try:
-        return int(conn.execute("SELECT COUNT(*) FROM discovery_motifs").fetchone()[0]) > 0
+        if as_of_year is not None:
+            row = conn.execute(
+                "SELECT 1 FROM discovery_motifs WHERE year IS NOT NULL AND year BETWEEN 1900 AND ? LIMIT 1",
+                (int(as_of_year),),
+            ).fetchone()
+        else:
+            row = conn.execute("SELECT 1 FROM discovery_motifs LIMIT 1").fetchone()
+        return row is not None
     except sqlite3.OperationalError:
         return False
 
@@ -570,18 +777,23 @@ def _shortlist_candidates(
     seen: set[str] = set()
     channel_counts = {"motif": 0, "lexical": 0, "diverse": 0}
 
-    # Channel 1: Precomputed structural motif postings — per-motif indexed LIMIT avoids huge GROUP BY over 100k postings!
-    if query_motifs and _ensure_motifs_index_available(conn):
-        top_mkeys = [k for k, _ in sorted(query_motifs.items(), key=lambda x: -x[1])[:5]]
+    # Channel 1: Precomputed structural motif postings — temporally bounded & stratified across eligible profiles
+    if query_motifs and _ensure_motifs_index_available(conn, as_of_year):
+        top_mkeys = [k for k, _ in sorted(query_motifs.items(), key=lambda x: (-x[1], x[0]))[:5]]
         per_motif_lim = max(120, (q_motif // max(len(top_mkeys), 1)) + 80)
         t_cond = " AND year IS NOT NULL AND year BETWEEN 1900 AND ? " if as_of_year is not None else ""
         motif_scores: dict[str, tuple[int, int]] = {}
-        # Stratified across non-target profiles when multiple profiles exist so one giant profile never crowds out other disciplines
+        # Stratified across non-target profiles eligible at <= as_of_year so future profiles NEVER alter historical quotas!
+        avail_params: list[Any] = list(excl) + ([int(as_of_year)] if as_of_year is not None else [])
         avail_profs = [
             r["profile_id"]
             for r in conn.execute(
-                f"SELECT DISTINCT profile_id FROM discovery_motifs WHERE profile_id NOT IN ({excl_placeholders})",
-                excl,
+                f"""SELECT DISTINCT profile_id
+                    FROM discovery_motifs
+                    WHERE profile_id NOT IN ({excl_placeholders})
+                      {t_cond}
+                    ORDER BY profile_id ASC""",
+                avail_params,
             ).fetchall()
         ]
         if avail_profs:
@@ -659,27 +871,33 @@ def _shortlist_candidates(
             channel_counts["diverse"] += 1
 
     # Fetch full details for shortlisted IDs only (chunked to stay well under SQLite parameter limit)
+    # Re-apply profile exclusion & deduplicate by paper_id so multi-profile papers never leak target profiles
     fetched: list[sqlite3.Row] = []
+    fetched_ids: set[str] = set()
     for i in range(0, len(selected_ids), 400):
         chunk = selected_ids[i : i + 400]
         ph = ",".join("?" for _ in chunk)
-        fetched.extend(
-            conn.execute(
-                f"""{cte}
-                SELECT paper_id, doi, title, authors, year, journal, profile_id,
-                       evidence_scope, method_primary, method_tags_json,
-                       validation_tier, validation_label, primary_outcome,
-                       sensitivity_rigor, open_science_tier, code_repo_detected,
-                       limitations_json, claim_calibration, cited_by_count, abstract, confidence
-                FROM eff
-                WHERE paper_id IN ({ph})
-                """,
-                base_params + chunk,
-            ).fetchall()
-        )
+        rows_chunk = conn.execute(
+            f"""{cte}
+            SELECT paper_id, doi, title, authors, year, journal, profile_id,
+                   evidence_scope, method_primary, method_tags_json,
+                   validation_tier, validation_label, primary_outcome,
+                   sensitivity_rigor, open_science_tier, code_repo_detected,
+                   limitations_json, claim_calibration, cited_by_count, abstract, confidence
+            FROM eff
+            WHERE paper_id IN ({ph})
+              AND profile_id NOT IN ({excl_placeholders})
+            ORDER BY paper_id ASC
+            """,
+            base_params + chunk + excl,
+        ).fetchall()
+        for row in rows_chunk:
+            if row["paper_id"] not in fetched_ids:
+                fetched_ids.add(row["paper_id"])
+                fetched.append(row)
     # Deterministic order
     order_map = {pid: idx for idx, pid in enumerate(selected_ids)}
-    fetched.sort(key=lambda r: order_map.get(r["paper_id"], 10**9))
+    fetched.sort(key=lambda r: (order_map.get(r["paper_id"], 10**9), r["paper_id"]))
     mode = "two_stage_motif_historical" if as_of_year is not None else "two_stage_dual_channel_shortlist"
     return fetched, mode, channel_counts
 
@@ -700,24 +918,15 @@ def discover_method_transfers(
     """L3+L4 Cross-Disciplinary Method-Transfer Engine with structural motif matching and transfer feasibility guardrails."""
     cte, base_params = _base_joined_cte(conn, as_of_year)
 
-    query_text = (query or "").strip()
-    if manuscript_path:
-        mp = Path(manuscript_path)
-        if mp.is_file():
-            query_text = (query_text + "\n" + mp.read_text(encoding="utf-8", errors="replace")[:15_000]).strip()
+    query_text, has_user_input = _prepare_query_text(query, manuscript_path)
 
     # Determine target_profile automatically if omitted
-    resolved_target = target_profile
-    if not resolved_target:
-        if query_text:
-            routed_prof, _ = route_profile(title=query_text[:300], abstract=query_text[:2500])
-            resolved_target = routed_prof.profile_id
-        else:
-            top_p = conn.execute(
-                f"{cte} SELECT profile_id, COUNT(*) AS n FROM eff GROUP BY profile_id ORDER BY n DESC LIMIT 1",
-                base_params,
-            ).fetchone()
-            resolved_target = top_p["profile_id"] if top_p else "interdisciplinary_science"
+    resolved_target = _resolve_target_profile(
+        conn,
+        target_profile=target_profile,
+        query_text=query_text,
+        as_of_year=as_of_year,
+    )
 
     # Build target representation: if user gave no query/manuscript, synthesize from target_profile's representative titles+abstracts
     if not query_text:
@@ -737,10 +946,10 @@ def discover_method_transfers(
         query_text[:1200],
         query_text[1200:8000],
         collect_evidence=True,
-        is_query=bool((query or "").strip()),
+        is_query=has_user_input,
     )
 
-    # Target profile coverage & existing canonical methods (computed on full temporal SQL population — never from shortlist!)
+    # Target profile coverage & existing canonical methods (streamed over full temporal SQL population!)
     tgt_cov_row = conn.execute(
         f"""{cte}
         SELECT COUNT(*) AS n,
@@ -757,15 +966,19 @@ def discover_method_transfers(
     tgt_txt_cov = (int(tgt_cov_row["txt_n"] or 0) / tgt_n) if tgt_n else 0.0
     tgt_years_n = int(tgt_cov_row["years_n"] or 0)
 
-    tgt_meth_rows = conn.execute(
-        f"{cte} SELECT method_primary, COUNT(*) AS n FROM eff WHERE profile_id = ? GROUP BY method_primary",
-        base_params + [resolved_target],
-    ).fetchall()
     tgt_concept_counts: Counter[str] = Counter()
-    for r in tgt_meth_rows:
-        if not _is_unspecified(r["method_primary"]):
-            cid, _ = canonicalize_method(r["method_primary"])
-            tgt_concept_counts[cid] += int(r["n"])
+    cur_tgt = conn.execute(
+        f"{cte} SELECT method_primary, method_tags_json, title FROM eff WHERE profile_id = ?",
+        base_params + [resolved_target],
+    )
+    while True:
+        chunk = cur_tgt.fetchmany(2000)
+        if not chunk:
+            break
+        for r in chunk:
+            cc = _canonical_concept(r)
+            if cc:
+                tgt_concept_counts[cc[0]] += 1
 
     # Candidate shortlisting (bounded memory even at 500k papers)
     candidates, retrieval_mode, channel_counts = _shortlist_candidates(
@@ -802,11 +1015,11 @@ def discover_method_transfers(
     matcher = TfidfMatcher(docs)
     lex_scores = dict(matcher.query(query_text, top_k=len(candidates)))
 
-    # Compute motif IDF within candidate pool (O(M) fast path via precomputed `discovery_motifs`, fallback to regex on title+abstract[:700])
+    # Compute motif IDF within candidate pool (fast path via precomputed `discovery_motifs`, per-paper fallback on full abstract!)
     from .motifs import MotifFingerprint
     cand_fps: dict[str, MotifFingerprint] = {}
     motif_df: Counter[str] = Counter()
-    has_precomputed = _ensure_motifs_index_available(conn)
+    has_precomputed = _ensure_motifs_index_available(conn, as_of_year)
     if has_precomputed:
         cand_ids = [r["paper_id"] for r in candidates]
         pre_w: dict[str, dict[str, float]] = defaultdict(dict)
@@ -824,14 +1037,17 @@ def discover_method_transfers(
                 pre_m[pid_m][mk] = int(mr["role_mask"] or 0)
         for r in candidates:
             pid = r["paper_id"]
-            w_dict = pre_w.get(pid, {})
-            fp = MotifFingerprint(w_dict, pre_m.get(pid, {}), {}, {}, {})
+            if pid in pre_w:
+                w_dict = pre_w[pid]
+                fp = MotifFingerprint(w_dict, pre_m.get(pid, {}), {}, {}, {})
+            else:
+                fp = extract_structural_motifs(r["title"] or "", r["abstract"] or "", collect_evidence=False)
             cand_fps[pid] = fp
-            for mk in w_dict:
+            for mk in fp.weights:
                 motif_df[mk] += 1
     else:
         for r in candidates:
-            fp = extract_structural_motifs(r["title"] or "", (r["abstract"] or "")[:700], collect_evidence=False)
+            fp = extract_structural_motifs(r["title"] or "", r["abstract"] or "", collect_evidence=False)
             cand_fps[r["paper_id"]] = fp
             for mk in fp.weights:
                 motif_df[mk] += 1
@@ -861,7 +1077,7 @@ def discover_method_transfers(
         d_mvec = {mk: w * motif_idf.get(mk, 1.0) for mk, w in fp.weights.items()}
         d_mnorm = math.sqrt(sum(v * v for v in d_mvec.values())) or 1.0
 
-        shared_keys = sorted(set(q_mvec) & set(d_mvec), key=lambda k: -(q_mvec[k] * d_mvec[k]))
+        shared_keys = sorted(set(q_mvec) & set(d_mvec), key=lambda k: (-(q_mvec[k] * d_mvec[k]), k))
         motif_cos = (sum(q_mvec[k] * d_mvec[k] for k in shared_keys) / (q_mnorm * d_mnorm)) if (shared_keys and q_fp.weights) else 0.0
 
         # Role Jaccard similarity on shared motifs
@@ -926,10 +1142,13 @@ def discover_method_transfers(
         # Re-extract rich evidence snippets ONLY for the top 3 displayed anchor papers
         anchors: list[dict[str, Any]] = []
         src_text_concat: list[str] = []
+        src_anchor_units: list[tuple[str, str]] = []
         shared_counter: Counter[str] = Counter()
         for it in top_items[:3]:
             row = it["row"]
-            src_text_concat.append(f"{row['title'] or ''} {row['abstract'] or ''}")
+            unit_txt = f"{row['title'] or ''} {row['abstract'] or ''}"
+            src_text_concat.append(unit_txt)
+            src_anchor_units.append((row["paper_id"], unit_txt))
             rich_fp = extract_structural_motifs(row["title"] or "", row["abstract"] or "", collect_evidence=True)
             for mk in it["shared_motifs"]:
                 shared_counter[mk] += 1
@@ -948,7 +1167,7 @@ def discover_method_transfers(
                 "evidence_snippet": first_ev or ((row["abstract"] or "")[:180] + ("..." if len(row["abstract"] or "") > 180 else "")),
             })
 
-        shared_motifs_top = [k for k, _ in shared_counter.most_common(4)]
+        shared_motifs_top = [k for k, _ in sorted(shared_counter.items(), key=lambda x: (-x[1], x[0]))[:4]]
         any_pure = any(it["pure_structural_analogy"] for it in top_items[:2])
         if pure_analogies_only and not any_pure:
             continue
@@ -957,11 +1176,13 @@ def discover_method_transfers(
         direct_n = tgt_concept_counts.get(cid, 0)
         gap_g, gap_reason = grade_gap(
             direct_n=direct_n,
-            adjacent_n=adj_l34_count if adj_l34_count > 0 else len(items),
+            adjacent_total_n=len(items),
+            adjacent_l34_n=adj_l34_count,
             target_n=tgt_n,
             fulltext_n=tgt_ft_n,
             represented_years=tgt_years_n,
             text_coverage=tgt_txt_cov,
+            lang=lang,
         )
 
         feasibility = assess_transfer_feasibility(
@@ -971,6 +1192,7 @@ def discover_method_transfers(
             target_profile=resolved_target,
             shared_motifs=shared_motifs_top,
             lang=lang,
+            source_anchors=src_anchor_units,
         )
 
         # Card score combines lead paper + small cluster support bonus
@@ -1007,6 +1229,7 @@ def discover_method_transfers(
             "gap_grade_label": _format_grade(gap_g, lang),
             "gap_evidence": {
                 "direct_target_n": direct_n,
+                "adjacent_total_n": len(items),
                 "adjacent_cluster_n": len(items),
                 "adjacent_l34_n": adj_l34_count,
                 "reason": gap_reason,
@@ -1015,10 +1238,10 @@ def discover_method_transfers(
             "feasibility": feasibility,
         })
 
-    # Rank feasible/conditional cards before blocked_as_stated; deterministic tie-break
+    # Rank plausible/conditional cards before blocked_as_stated; deterministic tie-break
     cards.sort(
         key=lambda c: (
-            1 if c["feasibility"]["status"] == "blocked_as_stated" else 0,
+            FEASIBILITY_PRIORITY.get(c["feasibility"]["status"], 2),
             -c["score"],
             c["source_profile"],
             c["method_concept_id"],
@@ -1035,7 +1258,7 @@ def discover_method_transfers(
                 "weight": w,
                 "matched_terms": list(q_fp.matched_terms.get(k, ())),
             }
-            for k, w in sorted(q_fp.weights.items(), key=lambda x: -x[1])
+            for k, w in sorted(q_fp.weights.items(), key=lambda x: (-x[1], x[0]))
         ],
         "transfer_cards": cards[:top_k],
         "pure_structural_analogies": pure_cards[: min(top_k, 6)],
@@ -1061,39 +1284,43 @@ def discover_frontier_spillovers(
     cte, params = _base_joined_cte(conn, as_of_year)
 
     yr_row = conn.execute(
-        f"{cte} SELECT MIN(year) AS ymin, MAX(year) AS ymax FROM eff WHERE year BETWEEN 1900 AND 2030",
+        f"""{cte}
+        SELECT MIN(year) AS ymin, MAX(year) AS ymax, COUNT(DISTINCT year) AS distinct_years
+        FROM eff
+        WHERE year BETWEEN 1900 AND 2030""",
         params,
     ).fetchone()
-    ymax = int(yr_row["ymax"]) if (yr_row and yr_row["ymax"]) else (as_of_year or 2026)
-    ymin = int(yr_row["ymin"]) if (yr_row and yr_row["ymin"]) else max(2000, ymax - 7)
+    if not yr_row or not yr_row["ymax"] or int(yr_row["distinct_years"] or 0) < 2:
+        y0 = int(yr_row["ymin"]) if (yr_row and yr_row["ymin"]) else None
+        return {
+            "target_profile": target_profile,
+            "periods": {"prev": [y0, y0] if y0 else None, "recent": [y0, y0] if y0 else None},
+            "spillovers": [],
+        }
 
-    # Dynamic balanced 2-window split ending at ymax (respecting as_of_year!)
-    recent_start = max(ymin + 1, ymax - 3)
+    ymax = int(yr_row["ymax"])
+    ymin = int(yr_row["ymin"])
+    span = ymax - ymin + 1
+    recent_len = min(4, max(1, span // 2))
     recent_end = ymax
+    recent_start = ymax - recent_len + 1
     prev_end = recent_start - 1
-    prev_start = max(ymin, prev_end - 3)
+    prev_start = max(ymin, prev_end - recent_len + 1)
 
-    if prev_end < prev_start:
-        return {"periods": {"prev": [prev_start, prev_end], "recent": [recent_start, recent_end]}, "spillovers": []}
+    if prev_end < prev_start or recent_start > recent_end:
+        return {
+            "target_profile": target_profile,
+            "periods": {"prev": [prev_start, prev_end], "recent": [recent_start, recent_end]},
+            "spillovers": [],
+        }
 
-    rows = conn.execute(
-        f"""{cte}
-        SELECT profile_id, method_primary,
-               SUM(CASE WHEN year BETWEEN ? AND ? THEN 1 ELSE 0 END) AS prev_n,
-               SUM(CASE WHEN year BETWEEN ? AND ? THEN 1 ELSE 0 END) AS rec_n,
-               SUM(CASE WHEN year BETWEEN ? AND ? AND validation_tier >= 3 THEN 1 ELSE 0 END) AS rec_l34
-        FROM eff
-        WHERE year BETWEEN ? AND ?
-        GROUP BY profile_id, method_primary
-        """,
-        params + [prev_start, prev_end, recent_start, recent_end, recent_start, recent_end, prev_start, recent_end],
-    ).fetchall()
-
-    # Aggregate into canonical method concepts across non-target vs target profiles
-    focus = target_profile
-    if not focus:
+    # Preserve explicitly specified target_profile even if 0 rows in window
+    tp_clean = (target_profile or "").strip()
+    if tp_clean and tp_clean.lower() != "auto":
+        focus = tp_clean
+    else:
         top_p = conn.execute(
-            f"{cte} SELECT profile_id, COUNT(*) AS n FROM eff GROUP BY profile_id ORDER BY n DESC LIMIT 1",
+            f"{cte} SELECT profile_id, COUNT(*) AS n FROM eff GROUP BY profile_id ORDER BY n DESC, profile_id ASC LIMIT 1",
             params,
         ).fetchone()
         focus = top_p["profile_id"] if top_p else None
@@ -1108,26 +1335,42 @@ def discover_frontier_spillovers(
     tot_adj_rec = 0
     tot_tgt_rec = 0
 
-    for r in rows:
-        m = r["method_primary"]
-        if _is_unspecified(m):
-            continue
-        cid, clabel = canonicalize_method(m)
-        concept_labels[cid] = clabel
-        pn = int(r["prev_n"] or 0)
-        rn = int(r["rec_n"] or 0)
-        rl34 = int(r["rec_l34"] or 0)
-        if r["profile_id"] == focus:
-            tgt_rec[cid] += rn
-            tot_tgt_rec += rn
-        else:
-            adj_prev[cid] += pn
-            adj_rec[cid] += rn
-            adj_rec_l34[cid] += rl34
-            if rn > 0:
-                adj_profs[cid][r["profile_id"]] += rn
-            tot_adj_prev += pn
-            tot_adj_rec += rn
+    # Stream canonical method concepts for consistent concept IDs across pillars
+    cur_f = conn.execute(
+        f"""{cte}
+        SELECT profile_id, method_primary, method_tags_json, title, year, validation_tier
+        FROM eff
+        WHERE year BETWEEN ? AND ?
+        """,
+        params + [prev_start, recent_end],
+    )
+    while True:
+        chunk = cur_f.fetchmany(2000)
+        if not chunk:
+            break
+        for r in chunk:
+            cc = _canonical_concept(r)
+            if not cc:
+                continue
+            cid, clabel = cc
+            concept_labels[cid] = clabel
+            yr = int(r["year"])
+            is_prev = prev_start <= yr <= prev_end
+            is_rec = recent_start <= yr <= recent_end
+            if r["profile_id"] == focus:
+                if is_rec:
+                    tgt_rec[cid] += 1
+                    tot_tgt_rec += 1
+            else:
+                if is_prev:
+                    adj_prev[cid] += 1
+                    tot_adj_prev += 1
+                if is_rec:
+                    adj_rec[cid] += 1
+                    tot_adj_rec += 1
+                    if int(r["validation_tier"] or 0) >= 3:
+                        adj_rec_l34[cid] += 1
+                    adj_profs[cid][r["profile_id"]] += 1
 
     spillovers: list[dict[str, Any]] = []
     if tot_adj_prev > 0 and tot_adj_rec > 0:
@@ -1154,9 +1397,9 @@ def discover_frontier_spillovers(
                 "fisher_p_value": zres["fisher_p_value"],
                 "target_recent_n": tgt_n,
                 "target_penetration_pct": tgt_share_pct,
-                "leading_source_profiles": [p for p, _ in adj_profs[cid].most_common(3)],
+                "leading_source_profiles": [p for p, _ in sorted(adj_profs[cid].items(), key=lambda x: (-x[1], x[0]))[:3]],
             })
-        spillovers.sort(key=lambda x: (-x["growth_pp"], x["fisher_p_value"] or 1.0, -x["recent_period_n"]))
+        spillovers.sort(key=lambda x: (-x["growth_pp"], x["fisher_p_value"] or 1.0, -x["recent_period_n"], x["method_concept_id"]))
 
     return {
         "target_profile": focus,
@@ -1385,16 +1628,35 @@ def run_discovery(
     t0 = time.perf_counter()
     sec_set = set(sections)
 
-    total_corpus_rows = int(conn.execute("SELECT COUNT(*) FROM papers").fetchone()[0])
     cte, base_params = _base_joined_cte(conn, as_of_year)
     temporal_rows = int(conn.execute(f"{cte} SELECT COUNT(*) FROM eff", base_params).fetchone()[0])
+    # In publication-cutoff historical mode, total_corpus_rows MUST also respect <= as_of_year
+    # so inserting future papers never alters historical scale metadata!
+    if as_of_year is not None:
+        total_corpus_rows = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM papers WHERE year IS NOT NULL AND year BETWEEN 1900 AND ?",
+                (int(as_of_year),),
+            ).fetchone()[0]
+        )
+    else:
+        total_corpus_rows = int(conn.execute("SELECT COUNT(*) FROM papers").fetchone()[0])
+
+    # Resolve target profile upfront so ALL pillars share identical routing even when "transfers" is omitted
+    q_text_upfront, _ = _prepare_query_text(query, manuscript_path)
+    resolved_focus = _resolve_target_profile(
+        conn,
+        target_profile=target_profile,
+        query_text=q_text_upfront,
+        as_of_year=as_of_year,
+    )
 
     transfers = (
         discover_method_transfers(
             conn,
             query=query,
             manuscript_path=manuscript_path,
-            target_profile=target_profile,
+            target_profile=resolved_focus,
             exclude_profiles=exclude_profiles,
             top_k=top_k,
             max_candidates=max_candidates,
@@ -1405,8 +1667,6 @@ def run_discovery(
         if "transfers" in sec_set
         else None
     )
-
-    resolved_focus = target_profile or (transfers["target_profile"] if transfers else None)
 
     gaps = (
         discover_research_gaps(
@@ -1471,7 +1731,7 @@ def run_discovery(
 
 
 # ---------------------------------------------------------------------------
-# Reproducible Leakage-Free Historical Backtesting
+# Reproducible Publication-Cutoff Historical Backtesting
 # ---------------------------------------------------------------------------
 
 def backtest_discovery(
@@ -1486,12 +1746,13 @@ def backtest_discovery(
     seed: int = 42,
     lang: str = "en",
 ) -> dict[str, Any]:
-    """Leakage-free temporal backtest: predict unobserved cross-disciplinary method transfers using ONLY
-    year <= cutoff_year, then evaluate observed adoption in (cutoff_year, cutoff_year + horizon_years].
+    """Publication-cutoff temporal backtest: predict unobserved cross-disciplinary method transfers
+    using ONLY year <= cutoff_year (automated snapshots, citations disabled), then evaluate observed
+    adoption in (cutoff_year, cutoff_year + horizon_years].
     """
     t0 = time.perf_counter()
 
-    # Stage A: Predict strictly on year <= cutoff_year (citations disabled, overrides ignored)
+    # Stage A: Predict strictly on year <= cutoff_year (citations disabled, overrides restored to auto snapshots)
     hist_res = run_discovery(
         conn,
         target_profile=target_profile,
@@ -1503,29 +1764,36 @@ def backtest_discovery(
     )
     resolved_target = hist_res["target_profile"]
 
-    # Historical direct target concepts (year <= cutoff_year) — include title + method_tags for true cross-profile recall!
+    # Historical direct target concepts (year <= cutoff_year) — unified canonicalization (method + tags + title)
     cte_hist, p_hist = _base_joined_cte(conn, as_of_year=cutoff_year)
-    hist_tgt_rows = conn.execute(
+    hist_direct: Counter[str] = Counter()
+    cur_ht = conn.execute(
         f"{cte_hist} SELECT method_primary, method_tags_json, title FROM eff WHERE profile_id = ?",
         p_hist + [resolved_target],
-    ).fetchall()
-    hist_direct: Counter[str] = Counter()
-    for r in hist_tgt_rows:
-        if not _is_unspecified(r["method_primary"]):
-            cid, _ = canonicalize_method(r["method_primary"], _parse_json_list(r["method_tags_json"]), r["title"] or "")
-            hist_direct[cid] += 1
+    )
+    while True:
+        chunk = cur_ht.fetchmany(2000)
+        if not chunk:
+            break
+        for r in chunk:
+            cc = _canonical_concept(r)
+            if cc:
+                hist_direct[cc[0]] += 1
 
     # Candidate universe: all canonical methods present in adjacent profiles at <= cutoff_year with 0 direct target papers
-    hist_adj_rows = conn.execute(
-        f"{cte_hist} SELECT method_primary, COUNT(*) AS n FROM eff WHERE profile_id != ? GROUP BY method_primary",
-        p_hist + [resolved_target],
-    ).fetchall()
     adj_universe: Counter[str] = Counter()
-    for r in hist_adj_rows:
-        if not _is_unspecified(r["method_primary"]):
-            cid, _ = canonicalize_method(r["method_primary"])
-            if hist_direct.get(cid, 0) == 0:
-                adj_universe[cid] += int(r["n"])
+    cur_ha = conn.execute(
+        f"{cte_hist} SELECT method_primary, method_tags_json, title FROM eff WHERE profile_id != ?",
+        p_hist + [resolved_target],
+    )
+    while True:
+        chunk = cur_ha.fetchmany(2000)
+        if not chunk:
+            break
+        for r in chunk:
+            cc = _canonical_concept(r)
+            if cc and hist_direct.get(cc[0], 0) == 0:
+                adj_universe[cc[0]] += 1
 
     # Deduplicated ranked predictions from discovery engine (novel concepts with 0 pre-cutoff direct target papers)
     predicted_concepts: list[dict[str, Any]] = []
@@ -1540,23 +1808,25 @@ def backtest_discovery(
             break
 
     # Stage B: Evaluate ONLY after predictions are frozen, using (cutoff_year, cutoff_year + horizon_years]
+    # Use as_of_year=fut_end so evaluation also uses canonical auto snapshots (uncontaminated by post-hoc overrides)
     fut_end = cutoff_year + horizon_years
-    cte_all, _ = _base_joined_cte(conn, as_of_year=None)
+    cte_fut, p_fut = _base_joined_cte(conn, as_of_year=fut_end)
     fut_rows = conn.execute(
-        f"""{cte_all}
+        f"""{cte_fut}
         SELECT method_primary, method_tags_json, title, year, validation_tier
         FROM eff
         WHERE profile_id = ?
           AND year > ? AND year <= ?
         """,
-        [resolved_target, cutoff_year, fut_end],
+        p_fut + [resolved_target, cutoff_year, fut_end],
     ).fetchall()
 
     fut_adoptions: dict[str, dict[str, Any]] = defaultdict(lambda: {"n": 0, "l34_n": 0, "first_year": 9999})
     for r in fut_rows:
-        if _is_unspecified(r["method_primary"]):
+        cc = _canonical_concept(r)
+        if not cc:
             continue
-        cid, _ = canonicalize_method(r["method_primary"], _parse_json_list(r["method_tags_json"]), r["title"] or "")
+        cid = cc[0]
         st = fut_adoptions[cid]
         st["n"] += 1
         if int(r["validation_tier"] or 0) >= 3:
@@ -1599,15 +1869,15 @@ def backtest_discovery(
         })
 
     k_eval = len(evaluated)
-    prec_k = (adopted_hits / k_eval) if k_eval > 0 else 0.0
-    p_pct, ci_lo, ci_hi = wilson_ci(adopted_hits, k_eval)
+    prec_k: float | None = (adopted_hits / k_eval) if k_eval > 0 else None
+    p_pct, ci_lo, ci_hi = wilson_ci(adopted_hits, k_eval) if k_eval > 0 else (None, None, None)
 
     # Seeded random baseline over the same eligible historical opportunity universe
     universe_ids = sorted(adj_universe.keys())
     rng = random.Random(seed)
     rand_precs: list[float] = []
     ge_count = 0
-    if universe_ids and k_eval > 0:
+    if universe_ids and k_eval > 0 and prec_k is not None:
         draw_k = min(k_eval, len(universe_ids))
         for _ in range(max(1, random_trials)):
             sample = rng.sample(universe_ids, draw_k)
@@ -1616,9 +1886,10 @@ def backtest_discovery(
             rand_precs.append(rp)
             if rp >= prec_k - 1e-12:
                 ge_count += 1
-    mean_rand = (sum(rand_precs) / len(rand_precs)) if rand_precs else 0.0
-    lift = round(prec_k / mean_rand, 3) if mean_rand > 0 else None
+    mean_rand = (sum(rand_precs) / len(rand_precs)) if rand_precs else None
+    lift = round(prec_k / mean_rand, 3) if (prec_k is not None and mean_rand is not None and mean_rand > 0) else None
     rand_p = round((1 + ge_count) / (1 + len(rand_precs)), 4) if rand_precs else None
+    med_lag = round(float(statistics.median(lags)), 2) if lags else None
 
     return {
         "generated_at": now_iso(),
@@ -1634,20 +1905,20 @@ def backtest_discovery(
             "adoption_hits": adopted_hits,
             "replicated_hits": replicated_hits,
             "validated_hits": validated_hits,
-            "precision_at_k": round(prec_k, 4),
+            "precision_at_k": round(prec_k, 4) if prec_k is not None else None,
             "precision_pct": p_pct,
-            "precision_ci95": [ci_lo, ci_hi],
-            "random_baseline_precision": round(mean_rand, 4),
+            "precision_ci95": [ci_lo, ci_hi] if ci_lo is not None else None,
+            "random_baseline_precision": round(mean_rand, 4) if mean_rand is not None else None,
             "lift_over_random": lift,
             "randomization_p_value": rand_p,
-            "median_years_to_adoption": sorted(lags)[len(lags) // 2] if lags else None,
+            "median_years_to_adoption": med_lag,
         },
         "predictions": evaluated,
         "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         "note": (
-            "历史回溯检验仅使用 cutoff_year 及之前文献且屏蔽引用计数与后期人工覆盖；后续采用率衡量索引语料内的前瞻预测效用，不构成因果归因。"
+            "历史回溯检验采用出版年份截断协议（仅使用 cutoff_year 及之前文献，屏蔽引用计数并回退至自动基线快照，排除后期人工覆盖）；后续采用率衡量索引语料内的历史前瞻效用，不构成因果归因，且仍受静态内置词典时代视角约束。"
             if lang == "zh"
-            else "Historical backtest strictly restricts inputs to year <= cutoff_year with citation impact and later overrides disabled. Subsequent adoption measures predictive utility within the indexed corpus, not causal attribution."
+            else "Historical backtest follows a publication-cutoff protocol (year <= cutoff_year only, citations disabled, automated pre-override snapshots restored). Subsequent adoption reflects corpus-local predictive utility rather than causal attribution, and remains conditioned on static built-in motif vocabularies."
         ),
     }
 
@@ -1673,7 +1944,7 @@ def render_discovery_markdown(result: dict[str, Any]) -> str:
     if sm.get("as_of_year") is not None:
         lines.append(
             f"- **{'历史回溯截断年份' if is_zh else 'Historical Cutoff'}**: `year <= {sm['as_of_year']}` "
-            f"(`{sm.get('historical_mode')}`, citations disabled for zero leakage)"
+            f"(`{sm.get('historical_mode')}`, citations & post-hoc overrides disabled)"
         )
     if result.get("query"):
         lines.append(f"- **{'研究问题 / 查询' if is_zh else 'Research Query'}**: {result['query'][:240]}")
@@ -1704,12 +1975,21 @@ def render_discovery_markdown(result: dict[str, Any]) -> str:
                 f"**{'空白分级' if is_zh else 'Gap Grade'}**: `{c['gap_grade_label']}` | "
                 f"**{'可行性状态' if is_zh else 'Feasibility'}**: `{feas['status']}`"
             )
+            ge = c.get("gap_evidence") or {}
+            if ge.get("reason"):
+                lines.append(f"- **{'空白证据依据' if is_zh else 'Gap Evidence'}**: {ge['reason']}")
             if c["shared_motifs"]:
                 sm_desc = "; ".join(f"{m['label']} ({m['mapping_hint']})" for m in c["shared_motifs"][:3])
                 lines.append(f"- **{'共享数学/机制结构' if is_zh else 'Shared Structural Bridge'}**: {sm_desc}")
+            if feas.get("verified_alignments"):
+                va_txt = "; ".join(f"[{va['rule_id']}] {va['source_evidence']}" for va in feas["verified_alignments"][:3])
+                lines.append(f"- **{'已核验约束一致' if is_zh else 'Verified Constraint Alignments'}**: {va_txt}")
             if feas["assumption_conflicts"]:
                 c_txt = "; ".join(f"[{cf['rule_id']}/{cf['severity']}] {cf['source_assumption']} vs. {cf['target_constraint']}" for cf in feas["assumption_conflicts"][:3])
                 lines.append(f"- **{'假设冲突提醒' if is_zh else 'Assumption Conflicts'}**: {c_txt}")
+            if feas.get("precautions"):
+                p_txt = "; ".join(f"[{pr['rule_id']}] {pr['check_prompt']}" for pr in feas["precautions"][:2])
+                lines.append(f"- **{'待人工核查假设' if is_zh else 'Assumption Checks Needed'}**: {p_txt}")
             if feas["required_adaptations"]:
                 lines.append(f"- **{'必要改造' if is_zh else 'Required Adaptations'}**: {' | '.join(feas['required_adaptations'][:2])}")
             for a in c["anchors"][:2]:
@@ -1724,6 +2004,8 @@ def render_discovery_markdown(result: dict[str, Any]) -> str:
         lines.append(f"## {'2. 5 级研究空白与实证验证赤字矩阵' if is_zh else '2. Five-Level Epistemic Research Gaps & Validation Deficits'}")
         lines.append("")
         lines.append(f"> {gaps['epistemic_disclaimer']}")
+        if gaps.get("coverage_warning"):
+            lines.append(f"> ⚠️ {gaps['coverage_warning']}")
         lines.append("")
         cpg = gaps.get("cross_profile_method_gaps") or []
         if cpg:

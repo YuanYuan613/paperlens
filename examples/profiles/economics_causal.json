@@ -21,6 +21,8 @@
         "finance"
       ],
       "keyword_hints": [
+        "economics",
+        "econometrics",
         "difference-in-differences",
         "instrumental variable",
         "regression discontinuity",
@@ -28,6 +30,14 @@
         "causal effect",
         "endogeneity",
         "parallel trends",
+        "经济学",
+        "计量经济学",
+        "经济政策",
+        "双重差分",
+        "断点回归",
+        "工具变量",
+        "固定效应",
+        "最低工资",
         "placebo test",
         "panel data",
         "fixed effects",

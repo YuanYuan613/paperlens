@@ -16,6 +16,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import unicodedata
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -23,8 +24,11 @@ from typing import Any
 
 from .schema import ensure_schema, infer_data_root, make_paper_id, norm_doi, now_iso
 
-USER_AGENT = "PaperLens/0.5.2 (https://github.com/YuanYuan613/paperlens; mailto:research@paperlens.local)"
-DOI_IN_TEXT_RE = re.compile(r"\b(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)\b")
+USER_AGENT = "PaperLens/0.6.1 (https://github.com/YuanYuan613/paperlens; mailto:research@paperlens.local)"
+DOI_IN_TEXT_RE = re.compile(r"(?<![A-Za-z0-9])(10\.\d{4,9}/[^\s<>\"'\]\)]+)")
+DOI_LABEL_RE = re.compile(
+    r"(?i)(?:https?://(?:dx\.)?doi\.org/|doi\s*[:：]\s*)(10\.\d{4,9}/[^\s<>\"'\]\)]+)"
+)
 
 _TITLE_NORM_RE = re.compile(r"[^a-z0-9\u4e00-\u9fff]+")
 
@@ -87,30 +91,126 @@ def _reconstruct_openalex_abstract(inv_index: dict[str, list[int]] | None) -> st
     return " ".join(w for _, w in pairs)
 
 
+def _extract_pdf_doi(text: str) -> str | None:
+    """Extract and normalize a clean DOI from raw PDF header text.
+
+    Prefers explicit `doi:` / `https://doi.org/` prefixes and handles line-wrapped
+    or concatenated PDF text (e.g., `doi:10.1016/j.ssci.2024.106500` or `DOI:10.1016/...`).
+    """
+    if not text:
+        return None
+    # Repair occasional line-break right after the DOI slash or hyphenated wrap
+    compact = re.sub(r"(10\.\d{4,9}/)\s*\n\s*([A-Za-z0-9])", r"\1\2", text)
+    m = DOI_LABEL_RE.search(compact)
+    if not m:
+        m = DOI_IN_TEXT_RE.search(compact)
+    if not m:
+        return None
+    return norm_doi(m.group(1)) or None
+
+
+_SURNAME_PARTICLES = {"van", "von", "de", "del", "della", "da", "di", "du", "la", "le", "st", "mc", "mac", "al", "el", "bin", "ben"}
+_AUTHOR_NOISE_RE = re.compile(
+    r"(?i)\b(?:university|institute|department|school|college|hospital|laboratory|center|centre|faculty|correspond|abstract|introduction|keywords?)\b"
+)
+
+
+def _strip_accents_ascii(text: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", text or "")
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+
+
+def _looks_like_inverted_author_list(text: str) -> bool:
+    """Detect 'Last, First' single-author or 'Last, F., Last2, F2.' inverted lists vs 'First Last, First2 Last2'."""
+    parts = [p.strip() for p in text.split(",") if p.strip()]
+    if len(parts) < 2:
+        return False
+    # Single "Surname, Given" (2 comma parts): if part 0 has 1-2 short tokens and part 1 is initials or given name
+    if len(parts) == 2:
+        p0_toks = parts[0].split()
+        p1_toks = parts[1].split()
+        if len(p0_toks) <= 2 and len(p1_toks) >= 1:
+            # Distinguish "Jane Doe, John Smith" (both sides >=2 multi-letter words) from "Doe, Jane" (left side 1 word)
+            if len(p0_toks) == 1:
+                return True
+            if len(p0_toks) == 2 and p0_toks[0].lower().rstrip(".") in _SURNAME_PARTICLES:
+                return True
+            # "Doe, J. R." -> right side contains initials
+            if all(len(t.rstrip(".")) <= 2 for t in p1_toks):
+                return True
+        return False
+    # 3+ comma parts: check whether every odd-indexed segment looks like initials ("J.", "A. B.")
+    odd_parts = parts[1::2]
+    if odd_parts and all(
+        re.match(r"^[A-Z]\.?(?:\s*[-.]?\s*[A-Z]\.?)*$", op.strip())
+        for op in odd_parts
+    ):
+        return True
+    return False
+
+
 def _extract_author_surnames(authors: str | None) -> set[str]:
-    """Extract normalized author surnames / CJK full names for title-merge conflict detection."""
-    if not authors:
+    """Extract normalized author surnames / CJK full names for title-merge conflict detection.
+
+    Supports:
+      - Semicolon/newline/`and` separated lists (`Doe, Jane; Smith, John`)
+      - Comma-separated PDF author lines (`Jane Doe, John Smith, and Alice Zhang`)
+      - Comma-separated inverted initials (`Doe, J., Smith, A.`)
+      - Diacritics / Unicode accents (`Müller` -> `muller`, `García` -> `garcia`)
+      - Chinese/Japanese/Korean full names (`张三`, `李四`)
+    """
+    if not authors or not authors.strip():
         return set()
+    # Strip affiliations/superscripts/emails
+    cleaned = re.sub(r"\S+@\S+", " ", authors)
+    cleaned = re.sub(r"[*†‡§\d]+", " ", cleaned)
     surnames: set[str] = set()
-    for part in re.split(r"[;\n]+|\band\b", authors):
-        p = part.strip()
-        if not p:
-            continue
-        # CJK author name (2-4 Chinese characters)
-        cjk = "".join(re.findall(r"[\u4e00-\u9fff]", p))
-        if len(cjk) >= 2:
-            surnames.add(cjk)
-            continue
-        if "," in p:
-            # "Doe, Jane" -> surname is before comma
-            sn = re.sub(r"[^a-z]+", "", p.split(",", 1)[0].lower())
+
+    # Split major segments by ; / newline / " and " / " & "
+    major_parts = [p.strip() for p in re.split(r"[;\n]+|\s+(?:and|&)\s+", cleaned, flags=re.I) if p.strip()]
+    for part in major_parts:
+        # CJK author names separated by commas / Chinese commas / spaces
+        if re.search(r"[\u4e00-\u9fff]", part):
+            for c_seg in re.split(r"[,，、\s]+", part):
+                cjk = "".join(re.findall(r"[\u4e00-\u9fff]", c_seg))
+                if 2 <= len(cjk) <= 4:
+                    surnames.add(cjk)
+            # Also allow Latin names if mixed
+        if "," in part:
+            if _looks_like_inverted_author_list(part):
+                sub_parts = [sp.strip() for sp in part.split(",") if sp.strip()]
+                # Even-indexed segments are surnames (0, 2, 4...)
+                for sn_raw in sub_parts[0::2]:
+                    sn = re.sub(r"[^a-z]+", "", _strip_accents_ascii(sn_raw).lower())
+                    if len(sn) >= 2:
+                        surnames.add(sn)
+            else:
+                # Comma-separated "First Last, First2 Last2" (very common in PDFs!)
+                for person in part.split(","):
+                    p_ascii = _strip_accents_ascii(person).strip()
+                    toks = [re.sub(r"[^a-z]+", "", t.lower()) for t in p_ascii.split() if re.sub(r"[^a-z]+", "", t.lower())]
+                    # Skip institutional fragments or single-letter initials
+                    toks = [t for t in toks if len(t) >= 2]
+                    if toks:
+                        surnames.add(toks[-1])
         else:
-            # "Jane Doe" -> last token is surname
-            toks = [re.sub(r"[^a-z]+", "", t.lower()) for t in p.split() if re.sub(r"[^a-z]+", "", t.lower())]
-            sn = toks[-1] if toks else ""
-        if len(sn) >= 2:
-            surnames.add(sn)
+            p_ascii = _strip_accents_ascii(part).strip()
+            toks = [re.sub(r"[^a-z]+", "", t.lower()) for t in p_ascii.split() if re.sub(r"[^a-z]+", "", t.lower())]
+            toks = [t for t in toks if len(t) >= 2]
+            if toks:
+                surnames.add(toks[-1])
     return surnames
+
+
+def _authors_reliable_for_conflict(authors: str | None, surnames: set[str]) -> bool:
+    """Return False if raw author string looks noisy/garbled so it won't falsely block a valid title merge."""
+    if not authors or not surnames:
+        return False
+    if _AUTHOR_NOISE_RE.search(authors):
+        return False
+    if len(authors) > 600:
+        return False
+    return True
 
 
 def _title_merge_has_conflict(
@@ -129,10 +229,14 @@ def _title_merge_has_conflict(
     cand_year = cand["year"]
     if cand_year and new_year and abs(int(cand_year) - int(new_year)) > 2:
         return True
-    # 3. Author conflict: both have parsed author lists with zero overlapping surnames
+    # 3. Author conflict: both have reliable parsed author lists with zero overlapping surnames
     old_sn = _extract_author_surnames(cand["authors"])
     new_sn = _extract_author_surnames(new_authors)
-    if old_sn and new_sn and not (old_sn & new_sn):
+    if (
+        _authors_reliable_for_conflict(cand["authors"], old_sn)
+        and _authors_reliable_for_conflict(new_authors, new_sn)
+        and not (old_sn & new_sn)
+    ):
         return True
     return False
 
@@ -141,7 +245,7 @@ def _upsert_paper(conn: sqlite3.Connection, rec: dict[str, Any]) -> str:
     """Insert a new paper or non-destructively merge richer fields/fulltext into an existing record.
 
     Returns one of: ``"inserted"``, ``"merged"``, or ``"skipped"``.
-    Matching priority: exact ``paper_id`` -> normalized ``doi`` -> normalized ``title`` (>=18 chars)
+    Matching priority: exact ``doi`` -> exact ``paper_id`` -> unique normalized ``title`` (>=18 chars)
     guarded against conflicting DOIs, publication years (>2 yr gap), or disjoint author surnames.
     """
     title = (rec.get("title") or "").strip()
@@ -163,18 +267,27 @@ def _upsert_paper(conn: sqlite3.Connection, rec: dict[str, Any]) -> str:
     new_abstract = (rec.get("abstract") or "").strip() or None
     new_cites = int(rec.get("cited_by_count") or 0)
 
-    existing = conn.execute(
-        """SELECT paper_id, doi, openalex_id, title, authors, year, journal, journal_group,
+    cols_sql = """paper_id, doi, openalex_id, title, authors, year, journal, journal_group,
                   issn, domain_tag, subtopic_tag, cited_by_count, is_oa, oa_status, oa_url,
-                  pdf_url, abstract, fulltext_source, fulltext_path, fulltext_chars
-           FROM papers
-           WHERE paper_id = ? OR (? IS NOT NULL AND lower(doi) = lower(?))
-           LIMIT 1""",
-        (pid, doi, doi),
-    ).fetchone()
+                  pdf_url, abstract, fulltext_source, fulltext_path, fulltext_chars"""
+
+    # 1. Exact DOI match ALWAYS takes precedence over title-derived paper_id
+    existing = None
+    if doi:
+        existing = conn.execute(
+            f"SELECT {cols_sql} FROM papers WHERE lower(doi) = lower(?) LIMIT 1",
+            (doi,),
+        ).fetchone()
+
+    # 2. Exact paper_id lookup (if no DOI hit)
+    if not existing:
+        existing = conn.execute(
+            f"SELECT {cols_sql} FROM papers WHERE paper_id = ? LIMIT 1",
+            (pid,),
+        ).fetchone()
 
     # If matched solely by title-derived paper_id (e.g., two different papers sharing an exact title
-    # without DOIs, or one with a different DOI), apply the same conflict guard and disambiguate pid!
+    # without DOIs, or one with a different DOI), apply the conflict guard and disambiguate pid!
     if existing:
         ex_doi = norm_doi(existing["doi"]) or None
         same_doi = bool(ex_doi and doi and ex_doi.lower() == doi.lower())
@@ -182,22 +295,26 @@ def _upsert_paper(conn: sqlite3.Connection, rec: dict[str, Any]) -> str:
             existing, doi=doi, new_year=new_year, new_authors=new_authors
         ):
             existing = None
-            # Ensure the new paper gets a distinct paper_id rather than colliding on title hash
-            if conn.execute("SELECT 1 FROM papers WHERE paper_id = ?", (pid,)).fetchone():
-                salt = f"{doi or ''}::{new_year or ''}::{new_authors[:80]}::{title}"
-                pid = f"title:{hashlib.sha1(salt.encode('utf-8')).hexdigest()[:12]}"
+            salt = f"{doi or ''}::{new_year or ''}::{new_authors[:80]}::{title}"
+            salted_pid = f"title:{hashlib.sha1(salt.encode('utf-8')).hexdigest()[:12]}"
+            # Re-check salted paper_id so re-importing the SAME second paper merges/skips idempotently!
+            existing_salted = conn.execute(
+                f"SELECT {cols_sql} FROM papers WHERE paper_id = ? LIMIT 1",
+                (salted_pid,),
+            ).fetchone()
+            if existing_salted and not _title_merge_has_conflict(
+                existing_salted, doi=doi, new_year=new_year, new_authors=new_authors
+            ):
+                existing = existing_salted
+            else:
+                pid = salted_pid
 
+    # 3. Normalized title lookup (only when no DOI/pid hit); refuse ambiguous multi-candidate matches
     if not existing:
         norm_t = _norm_title_key(title)
         if len(norm_t) >= 18:
-            # Check normalized title match (enables Zotero/RIS + local PDF without DOI to merge)
-            # while strictly vetoing conflicting DOIs, distant years, or disjoint authors.
-            cand_rows = conn.execute(
-                """SELECT paper_id, doi, openalex_id, title, authors, year, journal, journal_group,
-                          issn, domain_tag, subtopic_tag, cited_by_count, is_oa, oa_status, oa_url,
-                          pdf_url, abstract, fulltext_source, fulltext_path, fulltext_chars
-                   FROM papers"""
-            ).fetchall()
+            cand_rows = conn.execute(f"SELECT {cols_sql} FROM papers").fetchall()
+            compatible: list[sqlite3.Row] = []
             for cand in cand_rows:
                 if _norm_title_key(cand["title"]) != norm_t:
                     continue
@@ -205,8 +322,22 @@ def _upsert_paper(conn: sqlite3.Connection, rec: dict[str, Any]) -> str:
                     cand, doi=doi, new_year=new_year, new_authors=new_authors
                 ):
                     continue
-                existing = cand
-                break
+                compatible.append(cand)
+            if len(compatible) == 1:
+                existing = compatible[0]
+            elif len(compatible) > 1:
+                # Ambiguous: only merge if exactly one candidate shares an author surname or exact year
+                new_sn = _extract_author_surnames(new_authors)
+                narrowed = [
+                    c for c in compatible
+                    if (new_sn and (new_sn & _extract_author_surnames(c["authors"])))
+                    or (new_year and c["year"] and int(c["year"]) == int(new_year))
+                ]
+                if len(narrowed) == 1:
+                    existing = narrowed[0]
+                elif conn.execute("SELECT 1 FROM papers WHERE paper_id = ?", (pid,)).fetchone():
+                    salt = f"{doi or ''}::{new_year or ''}::{new_authors[:80]}::{title}"
+                    pid = f"title:{hashlib.sha1(salt.encode('utf-8')).hexdigest()[:12]}"
 
     if existing:
         updates: dict[str, Any] = {}
@@ -733,8 +864,7 @@ def _clean_pdf_metadata(
 ) -> tuple[str, str, str, str | None]:
     """Infer clean (title, authors, abstract, doi) from raw PDF text + embedded metadata."""
     head_for_doi = (first_page + "\n" + second_page)[:8000]
-    doi_m = DOI_IN_TEXT_RE.search(head_for_doi)
-    doi = norm_doi(doi_m.group(1).rstrip(".,;:)")) if doi_m else None
+    doi = _extract_pdf_doi(head_for_doi)
 
     clean_meta_title = re.sub(r"\s+", " ", meta_title or "").strip()
     if (

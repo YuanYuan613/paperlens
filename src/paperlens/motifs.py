@@ -15,7 +15,7 @@ from typing import Any
 
 from .schema import has_table
 
-MOTIF_REGISTRY_VERSION = "1.0"
+MOTIF_REGISTRY_VERSION = "1.1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,13 +37,13 @@ RAW_MOTIFS: tuple[StructuralMotif, ...] = (
         label_en="Finite Capacity & Downstream Blocking",
         label_zh="有限容量与下游阻塞约束",
         strong_patterns=(
-            r"\b(?:blocking\s+flow\s*shop|finite\s+(?:buffer|capacity|storage|receiving\s+capacity)|buffer\s+blocking|capacity\s+bottleneck|downstream\s+(?:blocking|congestion|capacity\s+limit)|bed\s+blocking|queue\s+overflow|finite\s+queue)\b",
-            r"(?:有限容量|有限缓冲|下游阻塞|床位阻塞|接收能力有限|拥堵瓶颈|阻塞流水)",
+            r"\b(?:blocking\s+flow\s*shop|finite\s+(?:buffers?|capacit(?:y|ies)|storage|receiving\s+capacity|queues?)|bounded\s+(?:buffers?|queues?|capacity)|reordering\s+buffers?|buffer\s+blocking|capacity\s+bottleneck|downstream\s+(?:blocking|congestion|capacity\s+limit)|bed\s+blocking|queue\s+overflow)\b",
+            r"(?:有限容量|有限缓冲|下游阻塞|床位阻塞|接收能力有限|有限接收容量|接收容量有限|容量有限|拥堵瓶颈|阻塞流水)",
             r"\b(?:server\s+blocking|starvation\s+and\s+blocking|capacity[- ]constrained|saturation\s+bottleneck|receiving\s+capacity|berth\s+allocation|dock\s+congestion)\b",
         ),
         contextual_patterns=(
             r"\b(?:bottleneck|congestion|capacity\s+limit|limited\s+(?:beds|staff|equipment|resources|ambulances|machines)|queueing|queuing|waiting\s+area|throughput\s+drop)\b",
-            r"(?:人员有限|设备有限|运力不足|资源受限|排队拥堵|容量上限)",
+            r"(?:人员有限|设备有限|运力不足|资源受限|排队拥堵|容量上限|人手不够|人手不足|人员紧缺|担架不够|设备不够|床位不够|床位满了|接收不过来|接不下|运不过来|没地方接收)",
         ),
         relation_patterns=(
             ("downstream_blocks_upstream", r"\b(?:cannot\s+(?:leave|depart|proceed|move)|must\s+wait|remains?\s+occupied|held\s+at|blocked\s+(?:by|until)).{0,85}(?:available|free|capacity|buffer|downstream|receiving|bed|space)\b"),
@@ -58,14 +58,14 @@ RAW_MOTIFS: tuple[StructuralMotif, ...] = (
         label_en="Priority Scheduling, Starvation & Equity",
         label_zh="优先级调度、饥饿防护与公平性",
         strong_patterns=(
-            r"\b(?:priority\s+inversion|aging\s+(?:schedul|policy|mechanism)|starvation[- ]free|max[- ]min\s+fair(?:ness)?|prioritarian(?:ism)?|leximin|envy[- ]free|proportional\s+fairness|triage\s+(?:priority|protocol)|equity[- ]efficiency\s+trade[- ]?off|group\s+fairness|fairness\s+constraint)\b",
-            r"(?:优先级反转|老化调度|防饥饿|最大最小公平|优先主义|公平性约束|危重分级|分诊优先|兼顾公平)",
+            r"\b(?:priority\s+inversion|priority\s+aging|aging\s+(?:schedul\w*|policy|mechanism)|starvation[- ]free|max[- ]min\s+fair(?:ness)?|prioritarian(?:ism)?|leximin|envy[- ]free|fair\s+division|proportional\s+fairness|waiting[- ]time\s+caps?|triage\s+(?:priority|protocol)|equity[- ]efficiency\s+trade[- ]?off|group\s+fairness|fairness\s+constraints?)\b",
+            r"(?:优先级反转|老化调度|优先级老化|防饥饿|最大最小公平|优先主义|公平性约束|危重分级|分诊优先|兼顾公平)",
             r"\b(?:weighted\s+fair\s+queueing|strict\s+priority\s+queue|vulnerable\s+(?:group|patient|population)s?.{0,40}(?:equity|fairness|disparity|access)|gini\s+(?:index|coefficient))\b",
         ),
         contextual_patterns=(
             r"\b(?:priority\s+(?:queue|class|level|rule)|triage|starvation|waiting\s+time\s+bound|critical\s+(?:\w+\s+)?patient)\b",
             r"\b(?:fairness|equity|disparity|vulnerable|equitable)\b",
-            r"(?:公平性?|弱势群体|危重患者|低优先级|等待时间上限)",
+            r"(?:公平性?|弱势群体|危重患者|低优先级|等待时间上限|谁先走|谁先救|先救重症|重症优先|别让轻症一直等|不让其他人等太久|不能只顾|不能落下|不能让人一直等)",
         ),
         relation_patterns=(
             ("priority_causes_starvation", r"\b(?:low[- ]priority|non[- ]critical|vulnerable|minor).{0,70}(?:starv|indefinite\s+wait|long\s+delay|neglect|disparit|unfair)\b"),
@@ -87,7 +87,7 @@ RAW_MOTIFS: tuple[StructuralMotif, ...] = (
         contextual_patterns=(
             r"\b(?:rare\s+event|extreme\s+(?:disaster|event|hazard|surge|tail|delay)|uncertainty\s+quantification|monte\s+carlo)\b",
             r"\b(?:stochastic\s+(?:service|arrival|demand|travel)\s+time|variance\s+of\s+delay|tail\s+delay|risk[- ]averse)\b",
-            r"(?:极端灾害|随机服务时间|不确定性|罕见事件|鲁棒性)",
+            r"(?:极端灾害|随机服务时间|不确定性|罕见事件|鲁棒性|最糟糕的情况|最坏的时候|极少数严重延误|等得最久|极端情况下)",
         ),
         relation_patterns=(
             ("tail_over_mean", r"\b(?:tail\s+risk|cvar|worst[- ]case|extreme\s+event|95th|99th).{0,70}(?:mean|average|expected|minimis|minimiz|control|mitigat)\b"),
@@ -108,7 +108,7 @@ RAW_MOTIFS: tuple[StructuralMotif, ...] = (
         ),
         contextual_patterns=(
             r"\b(?:multi[- ]stage|sequential\s+task|routing\s+policy|path\s+selection|transfer\s+chain|staged\s+evacuation|corridor\s+congestion|dispatch\s+routing)\b",
-            r"(?:多阶段|转运路径|动态路由|路径拥堵|交接流程)",
+            r"(?:多阶段|转运路径|动态路由|路径拥堵|交接流程|分批转运|先后顺序|中途交接|换条路|绕开拥堵)",
         ),
         relation_patterns=(
             ("downstream_guides_route", r"\b(?:downstream|queue\s+length|congestion|receiving).{0,70}(?:rerout|backpressure|redirect|route\s+selection|path\s+adjust|dispatch)\b"),
@@ -129,7 +129,7 @@ RAW_MOTIFS: tuple[StructuralMotif, ...] = (
         ),
         contextual_patterns=(
             r"\b(?:multi[- ]agent|decentralized|inter[- ]organizational|multi[- ]hospital|cooperative\s+dispatch|resource\s+sharing|strategic\s+behavior|team\s+coordination)\b",
-            r"(?:多主体协同|资源协调|分布式决策|多方协作)",
+            r"(?:多主体协同|资源协调|分布式决策|多方协作|多家医院配合|跨院协调|互相支援|联合调度)",
         ),
         relation_patterns=(
             ("incentive_alignment", r"\b(?:incentive|mechanism|pricing|allocation\s+rule).{0,65}(?:coordinat|cooperat|sharing|truthful|align)\b"),
@@ -150,7 +150,7 @@ RAW_MOTIFS: tuple[StructuralMotif, ...] = (
         ),
         contextual_patterns=(
             r"\b(?:resilience|disruption|redundancy|node\s+failure|link\s+failure|recovery\s+time|fault\s+tolerance|network\s+topology)\b",
-            r"(?:网络失效|冗余备份|故障传播|系统抗毁|恢复时间)",
+            r"(?:网络失效|冗余备份|故障传播|系统抗毁|恢复时间|连锁故障|一个坏了全堵|备用路线|故障后恢复)",
         ),
         relation_patterns=(
             ("failure_cascades", r"\b(?:failure|disruption|loss|outage).{0,60}(?:propagat|cascad|overload|spillover|collapse)\b"),
@@ -171,7 +171,7 @@ RAW_MOTIFS: tuple[StructuralMotif, ...] = (
         ),
         contextual_patterns=(
             r"\b(?:causal\s+effect|treatment\s+effect|confounder|selection\s+bias|policy\s+intervention|quasi[- ]experiment|counterfactual)\b",
-            r"(?:因果效应|混杂偏倚|准自然实验|政策干预)",
+            r"(?:因果效应|混杂偏倚|准自然实验|政策干预|到底有没有用|政策实施前后|排除其他因素|真实政策效果)",
         ),
         relation_patterns=(
             ("causal_id", r"\b(?:identif(?:y|ication)|estimat).{0,50}(?:causal\s+effect|treatment\s+effect|counterfactual).{0,60}(?:confound|control|instrument|match|experiment)\b"),
@@ -191,7 +191,7 @@ RAW_MOTIFS: tuple[StructuralMotif, ...] = (
         ),
         contextual_patterns=(
             r"\b(?:adaptive\s+policy|dynamic\s+allocation|real[- ]time\s+dispatch|time[- ]varying|non[- ]?stationary|feedback\s+loop|elastic\s+capacity)\b",
-            r"(?:动态分配|实时调度|弹性调度|时变需求)",
+            r"(?:动态分配|实时调度|弹性调度|时变需求|边走边调整|根据现场变化|临时改派|实时调整)",
         ),
         relation_patterns=(
             ("closed_loop_update", r"\b(?:real[- ]time|online|receding\s+horizon|feedback).{0,60}(?:update|re[- ]?allocat|adjust|re[- ]?optimiz|adapt)\b"),
@@ -210,7 +210,7 @@ RAW_MOTIFS: tuple[StructuralMotif, ...] = (
         ),
         contextual_patterns=(
             r"\b(?:emulation|fast\s+approximation|hybrid\s+simulation|co[- ]simulation|sensitivity\s+emulat|computational\s+speedup)\b",
-            r"(?:混合仿真|多尺度仿真|计算加速)",
+            r"(?:混合仿真|多尺度仿真|计算加速|简化模型加速|快速替代模型|用小模型近似)",
         ),
         relation_patterns=(
             ("surrogate_accelerates", r"\b(?:surrogate|metamodel|reduced[- ]order|emulator).{0,65}(?:simulat|optimiz|approximat|speedup|real[- ]time)\b"),
@@ -229,7 +229,7 @@ RAW_MOTIFS: tuple[StructuralMotif, ...] = (
         ),
         contextual_patterns=(
             r"\b(?:human\s+factors|decision\s+fatigue|evacuee\s+behavior|compliance\s+rate|wayfinding|social\s+influence|behavioral\s+heterogeneity)\b",
-            r"(?:人因工程|依从率|疏散行为|决策疲劳)",
+            r"(?:人因工程|依从率|疏散行为|决策疲劳|不听指挥|不按指示|有人不配合|恐慌乱跑)",
         ),
         relation_patterns=(
             ("behavior_alters_outcome", r"\b(?:compliance|human\s+behavior|cognitive\s+load|risk\s+perception).{0,65}(?:delay|performance|effectiveness|safety|deviation)\b"),
@@ -248,7 +248,7 @@ RAW_MOTIFS: tuple[StructuralMotif, ...] = (
         ),
         contextual_patterns=(
             r"\b(?:observability|noisy\s+observation|reporting\s+lag|data\s+latency|uncertain\s+state|incomplete\s+information)\b",
-            r"(?:可观测性|上报延迟|状态不确定)",
+            r"(?:可观测性|上报延迟|状态不确定|信息不全|消息滞后|上报不及时|看不到实时状态)",
         ),
         relation_patterns=(
             ("noisy_state_decision", r"\b(?:partial\s+observ|noisy|missing|delayed).{0,60}(?:state|information|data|observation).{0,55}(?:estimat|filter|decision|control|schedul)\b"),
@@ -267,7 +267,7 @@ RAW_MOTIFS: tuple[StructuralMotif, ...] = (
         ),
         contextual_patterns=(
             r"\b(?:ethical|accountability|auditability|transparency|regulatory\s+compliance|safety\s+guarantee|irb|informed\s+consent|life[- ]safety)\b",
-            r"(?:伦理约束|问责机制|可审计|安全红线|法规合规)",
+            r"(?:伦理约束|问责机制|可审计|安全红线|法规合规|不能牺牲患者安全|安全底线|必须保证安全|人工接管)",
         ),
         relation_patterns=(
             ("hard_safety_envelope", r"\b(?:hard\s+constraint|barrier\s+function|safety\s+guarantee|non[- ]?negotiable).{0,65}(?:violat|safety|ethic|life|patient|human)\b"),
@@ -291,18 +291,18 @@ _COMPILED_MOTIFS: dict[str, tuple[tuple[re.Pattern[str], ...], tuple[re.Pattern[
     for m in RAW_MOTIFS
 }
 
-_NEGATION_RE = re.compile(
-    r"(?:unlimited|infinite|unconstrained|without\s+(?:any\s+)?(?:blocking|capacity\s+limit|constraint)|"
-    r"no\s+(?:blocking|capacity\s+limit|starvation|fairness\s+constraint)|ignores?\s+(?:blocking|uncertainty|fairness))\s*$",
+_MOTIF_NEG_PREFIX_RE = re.compile(
+    r"(?:\b(?:no|not|never|without|ignores?|ignoring|lacks?|absent|free\s+of|unlimited|infinite|unconstrained)\s+(?:any\s+)?$|"
+    r"(?:无|没有|忽略|不考虑|不涉及|无需)\s*$)",
     re.I,
 )
 
 # Canonical cross-discipline method concept map to prevent false gaps caused by profile-specific phrasing
 METHOD_CONCEPT_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     ("agent_based_simulation", "Agent-Based / Cellular Automata Simulation", re.compile(r"agent[- ]based|cellular\s+automata|micro[- ]?simulat|pedestrian\s+simulat", re.I)),
-    ("discrete_event_simulation", "Discrete-Event / Queueing Simulation", re.compile(r"discrete[- ]event|queueing|queuing|des\b|simpy|arena\s+simulat", re.I)),
+    ("discrete_event_simulation", "Discrete-Event / Queueing Simulation", re.compile(r"discrete[- ]event|queueing|queuing|\bdes\b|simpy|arena\s+simulat", re.I)),
     ("optimization_scheduling", "Mathematical Optimization / Scheduling (MILP/Stochastic)", re.compile(r"optimization|milp|linear\s+programming|integer\s+programming|scheduling|flow\s*shop|routing|operations\s+research", re.I)),
-    ("reinforcement_learning_control", "Reinforcement Learning / Adaptive Control", re.compile(r"reinforcement\s+learning|rl\b|marl|model\s+predictive\s+control|\bmpc\b|dynamic\s+programming|control\s+theory", re.I)),
+    ("reinforcement_learning_control", "Reinforcement Learning / Adaptive Control", re.compile(r"reinforcement\s+learning|\brl\b|marl|model\s+predictive\s+control|\bmpc\b|dynamic\s+programming|control\s+theory", re.I)),
     ("deep_learning_ml", "Machine Learning / Deep Learning / Surrogate", re.compile(r"deep\s+learning|neural\s+network|machine\s+learning|transformer|llm|large\s+language|graph\s+neural|surrogate|gaussian\s+process", re.I)),
     ("network_graph_analysis", "Complex Network / Graph & Resilience Analysis", re.compile(r"complex\s+network|graph\s+theory|network\s+analysis|percolation|cascading|topolog", re.I)),
     ("causal_econometrics", "Causal Inference / Econometrics / Quasi-Experiment", re.compile(r"causal|econometric|difference[- ]in[- ]differences|instrumental|propensity|synthetic\s+control|quasi[- ]experiment", re.I)),
@@ -380,11 +380,8 @@ def extract_structural_motifs(
         first_snip: str | None = None
 
         for pat in strong_pats:
-            m = pat.search(text)
+            m = _first_unnegated_motif_match(pat, text)
             if m:
-                prefix = text[max(0, m.start() - 55) : m.start()]
-                if _NEGATION_RE.search(prefix):
-                    continue
                 s_hits += 1
                 tok = m.group(0).strip()
                 if tok and tok.lower() not in {t.lower() for t in terms}:
@@ -393,11 +390,8 @@ def extract_structural_motifs(
                     first_snip = _snippet_around(text, m.start(), m.end())
 
         for pat in ctx_pats:
-            m = pat.search(text)
+            m = _first_unnegated_motif_match(pat, text)
             if m:
-                prefix = text[max(0, m.start() - 55) : m.start()]
-                if _NEGATION_RE.search(prefix):
-                    continue
                 c_hits += 1
                 tok = m.group(0).strip()
                 if tok and tok.lower() not in {t.lower() for t in terms}:
@@ -406,7 +400,7 @@ def extract_structural_motifs(
                     first_snip = _snippet_around(text, m.start(), m.end())
 
         for idx, (rname, pat) in enumerate(rel_pats):
-            m = pat.search(text)
+            m = _first_unnegated_motif_match(pat, text)
             if m:
                 b_hits += 1
                 mask |= (1 << idx)
@@ -422,7 +416,9 @@ def extract_structural_motifs(
 
         raw_score = min(1.0, 0.65 * s_hits + (0.45 if is_query and c_hits == 1 and s_hits == 0 else 0.25 * c_hits) + 0.25 * b_hits)
         if raw_score >= 0.35:
-            weights[key] = round(raw_score, 4)
+            # Quantize identically to discovery_motifs posting table so live vs cached scoring matches exactly
+            q_strength = max(1, min(255, int(round(raw_score * 255))))
+            weights[key] = round(q_strength / 255.0, 4)
             role_masks[key] = mask
             if matched_roles:
                 roles_out[key] = tuple(matched_roles)
@@ -434,36 +430,90 @@ def extract_structural_motifs(
     return MotifFingerprint(weights, role_masks, roles_out, terms_out, evidence_out)
 
 
+def _first_unnegated_motif_match(pat: re.Pattern[str], text: str) -> re.Match[str] | None:
+    """Return the first match of `pat` in `text` not immediately preceded by a clause-local negation."""
+    for m in pat.finditer(text):
+        lo = max(0, m.start() - 48)
+        left = text[lo : m.start()]
+        # Truncate left context at clause boundary
+        clause_split = re.split(r"[.;!?。；！？\n]", left)[-1]
+        if _MOTIF_NEG_PREFIX_RE.search(clause_split):
+            continue
+        return m
+    return None
+
+
 def rebuild_discovery_motifs(
     conn: sqlite3.Connection,
     *,
     batch_size: int = 2000,
 ) -> dict[str, int]:
-    """Populate `discovery_motifs` compact postings table using streaming SQLite cursors (bounded RAM)."""
+    """Populate `discovery_motifs` compact postings table using streaming SQLite cursors (bounded RAM).
+
+    Deterministically selects one canonical analysis per paper and uses pre-override automatic
+    validation tiers (when `paper_analysis_auto_values` exists) so historical cutoff backtests
+    never inherit materialized manual overrides.
+    """
     if not has_table(conn, "discovery_motifs"):
         return {"papers_scanned": 0, "motif_postings": 0}
 
     use_v2 = has_table(conn, "paper_analyses")
+    has_auto_sidecar = has_table(conn, "paper_analysis_auto_values")
     conn.execute("DELETE FROM discovery_motifs")
 
     if use_v2:
-        sql = """
-            SELECT p.paper_id, p.title, p.abstract, p.year,
-                   COALESCE(pa.profile_id, 'interdisciplinary_science') AS profile_id,
-                   COALESCE(pa.validation_tier, 0) AS validation_tier
-            FROM papers p
-            LEFT JOIN (
-                SELECT paper_id, profile_id, validation_tier
-                FROM paper_analyses
-                GROUP BY paper_id
-            ) pa ON p.paper_id = pa.paper_id
-        """
+        if has_auto_sidecar:
+            sql = """
+                WITH canonical_pa AS (
+                    SELECT pa.paper_id, pa.profile_id,
+                           CASE WHEN pa.source_layer = 'manual_override' AND av.paper_id IS NOT NULL
+                                THEN COALESCE(av.validation_tier, 0)
+                                ELSE COALESCE(pa.validation_tier, 0)
+                           END AS auto_validation_tier,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY pa.paper_id
+                               ORDER BY CASE WHEN pa.source_layer = 'auto' THEN 0 ELSE 1 END ASC,
+                                        pa.analyzed_at DESC,
+                                        pa.profile_id ASC
+                           ) AS rn
+                    FROM paper_analyses pa
+                    LEFT JOIN paper_analysis_auto_values av
+                      ON av.paper_id = pa.paper_id AND av.profile_id = pa.profile_id
+                )
+                SELECT p.paper_id, p.title, p.abstract, p.year,
+                       COALESCE(cpa.profile_id, 'interdisciplinary_science') AS profile_id,
+                       COALESCE(cpa.auto_validation_tier, 0) AS validation_tier
+                FROM papers p
+                LEFT JOIN canonical_pa cpa ON p.paper_id = cpa.paper_id AND cpa.rn = 1
+                ORDER BY p.paper_id ASC
+            """
+        else:
+            sql = """
+                WITH canonical_pa AS (
+                    SELECT pa.paper_id, pa.profile_id,
+                           COALESCE(pa.validation_tier, 0) AS auto_validation_tier,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY pa.paper_id
+                               ORDER BY CASE WHEN pa.source_layer = 'auto' THEN 0 ELSE 1 END ASC,
+                                        pa.analyzed_at DESC,
+                                        pa.profile_id ASC
+                           ) AS rn
+                    FROM paper_analyses pa
+                )
+                SELECT p.paper_id, p.title, p.abstract, p.year,
+                       COALESCE(cpa.profile_id, 'interdisciplinary_science') AS profile_id,
+                       COALESCE(cpa.auto_validation_tier, 0) AS validation_tier
+                FROM papers p
+                LEFT JOIN canonical_pa cpa ON p.paper_id = cpa.paper_id AND cpa.rn = 1
+                ORDER BY p.paper_id ASC
+            """
     else:
         sql = """
             SELECT p.paper_id, p.title, p.abstract, p.year,
                    COALESCE(NULLIF(p.domain_tag, ''), 'interdisciplinary_science') AS profile_id,
                    0 AS validation_tier
             FROM papers p
+            ORDER BY p.paper_id ASC
         """
 
     cur = conn.execute(sql)
@@ -517,6 +567,7 @@ class TransferGuardrail:
     rule_id: str
     severity: str  # "high" | "medium"
     source_re: re.Pattern[str]
+    source_aligned_re: re.Pattern[str]
     target_re: re.Pattern[str]
     precaution_profiles: tuple[str, ...]
     source_assumption_en: str
@@ -535,8 +586,24 @@ TRANSFER_GUARDRAILS: tuple[TransferGuardrail, ...] = (
     TransferGuardrail(
         rule_id="F01",
         severity="high",
-        source_re=re.compile(r"\b(?:preempt(?:ive|ion)|interrupt(?:ible|ion)|drop\s+packet|discard\s+job|abort\s+task)\b", re.I),
-        target_re=re.compile(r"\b(?:non[- ]?preemptive|life[- ]?safety|critical\s+patient|icu|ventilator|evacuat|clinical|surgical)\b|(?:危重|生命安全|疏散|不可中断)", re.I),
+        source_re=re.compile(
+            r"\b(?:preempt(?:ive|ion|ed|ing)?|interrupt(?:ible|ion)|drop(?:ping)?\s+packets?|discard(?:ing)?\s+jobs?|abort(?:ing)?\s+tasks?)\b"
+            r"|(?:允许抢占|可抢占|抢占式调度|可中断任务|允许中断|可丢弃任务)",
+            re.I,
+        ),
+        source_aligned_re=re.compile(
+            r"\b(?:non[- ]?preempt(?:ive|ion)|non[- ]?interruptible|uninterruptible|"
+            r"(?:no|without|forbids?|prohibits?|disallows?|prevents?|bans?)\s+(?:task\s+|job\s+)?(?:preemption|interruption)|"
+            r"(?:preemption|interruption)\s+(?:is\s+)?(?:prohibited|forbidden|disallowed|not\s+permitted|not\s+allowed)|"
+            r"cannot\s+be\s+(?:preempted|interrupted))\b"
+            r"|(?:不可抢占|非抢占|禁止抢占|严禁抢占|不允许抢占|不得抢占|不可中断|不得中断|禁止中断|不允许中断)",
+            re.I,
+        ),
+        target_re=re.compile(
+            r"\b(?:non[- ]?preemptive|life[- ]?safety|critical\s+patient|icu|ventilator|evacuat\w*|clinical|surgical)\b"
+            r"|(?:危重|生命安全|疏散|不可中断|不可抢占)",
+            re.I,
+        ),
         precaution_profiles=SAFETY_CRITICAL_PROFILES,
         source_assumption_en="Task preemption, interruption, or dropping is permitted",
         source_assumption_zh="源方法假设任务可被抢占、中断或丢弃",
@@ -550,8 +617,22 @@ TRANSFER_GUARDRAILS: tuple[TransferGuardrail, ...] = (
     TransferGuardrail(
         rule_id="F02",
         severity="high",
-        source_re=re.compile(r"\b(?:unlimited\s+(?:buffer|capacity|waiting)|infinite\s+(?:queue|capacity)|unbounded\s+wait)\b", re.I),
-        target_re=re.compile(r"\b(?:finite\s+capacity|limited\s+(?:beds|space|equipment|staff)|receiving\s+capacity|evacuat|congestion)\b|(?:有限容量|接收能力有限|设备有限|拥堵)", re.I),
+        source_re=re.compile(
+            r"\b(?:unlimited\s+(?:buffers?|capacity|waiting)|infinite\s+(?:queues?|buffers?|capacity)|unbounded\s+(?:wait|queues?|buffers?|capacity))\b"
+            r"|(?:无限缓冲|无限容量|无限等待|无界队列)",
+            re.I,
+        ),
+        source_aligned_re=re.compile(
+            r"\b(?:finite\s+(?:buffers?|capacit(?:y|ies)|queues?|waiting|storage)|bounded\s+(?:buffers?|queues?|capacity)|"
+            r"limited\s+(?:buffers?|capacity|beds|space)|blocking\s+(?:flow\s*shop|queues?|constraints?)|capacity\s+constraints?)\b"
+            r"|(?:有限缓冲|有限容量|容量上限|有界队列|阻塞约束|接收能力有限)",
+            re.I,
+        ),
+        target_re=re.compile(
+            r"\b(?:finite\s+capacity|limited\s+(?:beds|space|equipment|staff)|receiving\s+capacity|evacuat\w*|congestion)\b"
+            r"|(?:有限容量|接收能力有限|设备有限|拥堵)",
+            re.I,
+        ),
         precaution_profiles=("safety_evacuation", "biomedicine_clinical", "engineering_energy_robotics"),
         source_assumption_en="Unlimited waiting room or infinite downstream buffer",
         source_assumption_zh="源方法隐含无限缓冲或可无限等待假设",
@@ -565,8 +646,22 @@ TRANSFER_GUARDRAILS: tuple[TransferGuardrail, ...] = (
     TransferGuardrail(
         rule_id="F03",
         severity="high",
-        source_re=re.compile(r"\b(?:expected\s+(?:cost|delay|makespan)|average\s+(?:waiting|completion)\s+time|mean\s+(?:throughput|latency|reward))\b", re.I),
-        target_re=re.compile(r"\b(?:extreme|disaster|worst[- ]case|tail\s+risk|cvar|critical\s+patient|mortality|fatality|evacuat)\b|(?:极端灾害|尾部风险|危重|生命安全)", re.I),
+        source_re=re.compile(
+            r"\b(?:expected\s+(?:cost|delay|makespan)|average\s+(?:waiting|completion)\s+time|mean\s+(?:throughput|latency|reward)|mean[- ]only\s+objective)\b"
+            r"|(?:仅优化期望|只考虑平均等待|仅优化均值|均值目标)",
+            re.I,
+        ),
+        source_aligned_re=re.compile(
+            r"\b(?:cvar|conditional\s+value[- ]at[- ]risk|tail[- ]?risk|worst[- ]case\s+(?:delay|risk|loss|optimization|bound)|"
+            r"quantile\s+(?:constraint|bound|regression)|95th\s+percentile|99th\s+percentile|distributionally\s+robust|minimax)\b"
+            r"|(?:尾部风险|条件风险价值|高分位数|最坏情况|极端风险|分布鲁棒)",
+            re.I,
+        ),
+        target_re=re.compile(
+            r"\b(?:extreme|disaster|worst[- ]case|tail\s+risk|cvar|critical\s+patient|mortality|fatality|evacuat\w*)\b"
+            r"|(?:极端灾害|尾部风险|危重|生命安全|最坏情况)",
+            re.I,
+        ),
         precaution_profiles=SAFETY_CRITICAL_PROFILES,
         source_assumption_en="Optimizes mean/expected efficiency only",
         source_assumption_zh="源方法仅优化均值/期望效率",
@@ -580,8 +675,22 @@ TRANSFER_GUARDRAILS: tuple[TransferGuardrail, ...] = (
     TransferGuardrail(
         rule_id="F04",
         severity="medium",
-        source_re=re.compile(r"\b(?:total\s+throughput|aggregate\s+(?:efficiency|utility|profit)|makespan|system[- ]wide\s+average)\b", re.I),
-        target_re=re.compile(r"\b(?:fairness|equity|vulnerable|triage|disparity|prioritarian|ethics|justice)\b|(?:公平|弱势|伦理|分级|优先)", re.I),
+        source_re=re.compile(
+            r"\b(?:total\s+throughput|aggregate\s+(?:efficiency|utility|profit)|makespan[- ]only|\bmakespan\b|system[- ]wide\s+average)\b"
+            r"|(?:仅追求总效率|总量最大化|仅优化总完工时间)",
+            re.I,
+        ),
+        source_aligned_re=re.compile(
+            r"\b(?:fairness\s+(?:constraints?|index|objective|metric|guarantee)|jain'?s?\s+fairness|group\s+fairness|fair\s+division|max[- ]min\s+fair(?:ness)?|proportional\s+fairness|"
+            r"envy[- ]free|starvation[- ]free|priority\s+aging|aging\s+schedul\w*|waiting[- ]time\s+(?:caps?|bounds?)|equity\s+(?:constraint|objective|metric)|gini\s+(?:index|coefficient))\b"
+            r"|(?:公平约束|公平性约束|公平性指标|防饥饿|优先级老化|等待时间上限|兼顾公平|最大最小公平)",
+            re.I,
+        ),
+        target_re=re.compile(
+            r"\b(?:fairness|equity|vulnerable|triage|disparity|prioritarian|ethics|justice)\b"
+            r"|(?:公平|弱势|伦理|分级|优先)",
+            re.I,
+        ),
         precaution_profiles=("safety_evacuation", "biomedicine_clinical", "law_public_policy", "philosophy_ethics"),
         source_assumption_en="Aggregate throughput maximization can starve low-priority subgroups",
         source_assumption_zh="源方法追求总量最大化，可能导致弱势/低优先级子群饥饿",
@@ -595,8 +704,22 @@ TRANSFER_GUARDRAILS: tuple[TransferGuardrail, ...] = (
     TransferGuardrail(
         rule_id="F05",
         severity="medium",
-        source_re=re.compile(r"\b(?:perfect\s+information|full(?:y)?\s+observ(?:able|ed)|deterministic\s+(?:state|travel|service)|known\s+in\s+advance)\b", re.I),
-        target_re=re.compile(r"\b(?:uncertain|stochastic|noisy|partial\s+observ|emergency|disaster|real[- ]time|sensor)\b|(?:不确定|随机|实时|应急|信息延迟)", re.I),
+        source_re=re.compile(
+            r"\b(?:perfect\s+information|full(?:y)?\s+observ(?:able|ed)|deterministic\s+(?:state|travel|service)|known\s+(?:in\s+advance|a\s+priori))\b"
+            r"|(?:完全信息|完全可观测|状态完全已知|确定性状态)",
+            re.I,
+        ),
+        source_aligned_re=re.compile(
+            r"\b(?:imperfect\s+information|incomplete\s+information|partial(?:ly)?\s+observ(?:able|ed|ability)|\bpomdp\b|"
+            r"noisy\s+observations?|uncertain\s+state|non[- ]?deterministic|stochastic\s+(?:state|travel|service))\b"
+            r"|(?:部分可观测|不完全信息|观测噪声|状态不确定|信息滞后)",
+            re.I,
+        ),
+        target_re=re.compile(
+            r"\b(?:uncertain|stochastic|noisy|partial(?:ly)?\s+observ\w*|emergency|disaster|real[- ]time|sensor)\b"
+            r"|(?:不确定|随机|实时|应急|信息延迟)",
+            re.I,
+        ),
         precaution_profiles=SAFETY_CRITICAL_PROFILES,
         source_assumption_en="Assumes fully observed, noise-free real-time state",
         source_assumption_zh="源方法假设全局状态完全可观测且无噪声",
@@ -610,8 +733,22 @@ TRANSFER_GUARDRAILS: tuple[TransferGuardrail, ...] = (
     TransferGuardrail(
         rule_id="F06",
         severity="medium",
-        source_re=re.compile(r"\b(?:offline\s+(?:optimization|solver|planning)|hours?\s+of\s+computation|exact\s+branch[- ]and[- ]bound|np[- ]hard\s+exact)\b", re.I),
-        target_re=re.compile(r"\b(?:real[- ]time|online\s+dispatch|emergency|dynamic\s+rerouting|evacuat|urgent)\b|(?:实时|应急|动态调度|疏散)", re.I),
+        source_re=re.compile(
+            r"\b(?:offline\s+(?:optimization|solver|planning)|hours?\s+of\s+computation|exact\s+branch[- ]and[- ]bound|np[- ]hard\s+exact)\b"
+            r"|(?:离线精确求解|离线优化|高耗时计算)",
+            re.I,
+        ),
+        source_aligned_re=re.compile(
+            r"\b(?:online\s+(?:algorithm|heuristic|scheduling|dispatch|policy|optimization)|real[- ]time\s+(?:dispatch|scheduling|control|routing|policy)|"
+            r"rolling[- ]horizon|receding[- ]horizon|sub[- ]second|millisecond|low[- ]latency)\b"
+            r"|(?:在线启发式|在线算法|实时调度|实时决策|滚动时域|滚动优化)",
+            re.I,
+        ),
+        target_re=re.compile(
+            r"\b(?:real[- ]time|online\s+dispatch|emergency|dynamic\s+rerouting|evacuat\w*|urgent)\b"
+            r"|(?:实时|应急|动态调度|疏散)",
+            re.I,
+        ),
         precaution_profiles=("safety_evacuation", "engineering_energy_robotics"),
         source_assumption_en="Offline exact solver with high computation latency",
         source_assumption_zh="源方法为高耗时离线精确求解器",
@@ -625,8 +762,22 @@ TRANSFER_GUARDRAILS: tuple[TransferGuardrail, ...] = (
     TransferGuardrail(
         rule_id="F07",
         severity="medium",
-        source_re=re.compile(r"\b(?:homogeneous\s+(?:servers?|machines?|resources?|agents?)|identical\s+(?:machines?|vehicles?)|interchangeable\s+workers?)\b", re.I),
-        target_re=re.compile(r"\b(?:specialized\s+(?:staff|equipment)|icu|ventilator|ambulance|skill|eligibility|heterogeneous)\b|(?:专业人员|转运设备|危重|异质|资质)", re.I),
+        source_re=re.compile(
+            r"\b(?:homogeneous\s+(?:servers?|machines?|resources?|agents?)|identical\s+(?:machines?|vehicles?)|interchangeable\s+workers?)\b"
+            r"|(?:同质服务器|同质资源|完全可互换)",
+            re.I,
+        ),
+        source_aligned_re=re.compile(
+            r"\b(?:heterogeneous\s+(?:servers?|machines?|resources?|agents?|vehicles?|staff)|non[- ]?homogeneous|"
+            r"skill[- ]based|skill\s+constraints?|eligibility\s+matrix|specialized\s+(?:servers?|machines?|resources?))\b"
+            r"|(?:异质资源|异质设备|资质约束|资质匹配|能力差异|多技能)",
+            re.I,
+        ),
+        target_re=re.compile(
+            r"\b(?:specialized\s+(?:staff|equipment)|icu|ventilator|ambulance|skill|eligibility|heterogeneous)\b"
+            r"|(?:专业人员|转运设备|危重|异质|资质)",
+            re.I,
+        ),
         precaution_profiles=SAFETY_CRITICAL_PROFILES,
         source_assumption_en="Assumes interchangeable / homogeneous servers or resources",
         source_assumption_zh="源方法假设资源或服务台完全同质可互换",
@@ -640,8 +791,22 @@ TRANSFER_GUARDRAILS: tuple[TransferGuardrail, ...] = (
     TransferGuardrail(
         rule_id="F08",
         severity="medium",
-        source_re=re.compile(r"\b(?:fully\s+compliant|rational\s+agents?|deterministic\s+execution|automated\s+machines?)\b", re.I),
-        target_re=re.compile(r"\b(?:human|patient|evacuee|staff|crowd|behavior|compliance|panic)\b|(?:人群|患者|医护|行为|依从)", re.I),
+        source_re=re.compile(
+            r"\b(?:fully\s+compliant|perfectly\s+rational\s+agents?|rational\s+agents?|deterministic\s+execution|automated\s+machines?)\b"
+            r"|(?:完全服从|完全理性|确定性执行)",
+            re.I,
+        ),
+        source_aligned_re=re.compile(
+            r"\b(?:bounded(?:ly)?\s+rational(?:ity)?|non[- ]?compliance|imperfect\s+compliance|partial\s+compliance|"
+            r"behavioral\s+(?:variability|variance|compliance|heterogeneity)|prospect\s+theory)\b"
+            r"|(?:有限理性|不完全依从|依从率|行为差异|行为波动)",
+            re.I,
+        ),
+        target_re=re.compile(
+            r"\b(?:human|patient|evacuee|staff|crowd|behavior|compliance|panic)\b"
+            r"|(?:人群|患者|医护|行为|依从)",
+            re.I,
+        ),
         precaution_profiles=("safety_evacuation", "psychology_education", "biomedicine_clinical"),
         source_assumption_en="Assumes deterministic / fully compliant automated agents",
         source_assumption_zh="源方法假设执行主体完全理性且严格服从指令",
@@ -654,6 +819,84 @@ TRANSFER_GUARDRAILS: tuple[TransferGuardrail, ...] = (
     ),
 )
 
+_UNICODE_HYPHEN_RE = re.compile(r"[\u2010\u2011\u2012\u2013\u2014\u2212]")
+_FALSE_NEGATOR_RE = re.compile(r"(?:\bnot\s+only\b|不仅|不但)\s*$", re.I)
+_PRE_NEG_RE = re.compile(
+    r"(?:\b(?:non[- ]?$|no|not|never|without|cannot|can't|must\s+not|does\s+not|do\s+not|did\s+not|"
+    r"forbid(?:s|den|ding)?|prohibit(?:s|ed|ing)?|disallow(?:s|ed|ing)?|prevent(?:s|ed|ing)?|"
+    r"exclude(?:s|d|ing)?|avoid(?:s|ed|ing)?|ignore(?:s|d|ing)?|ban(?:s|ned|ning)?|disable(?:s|d)?|"
+    r"unlike|instead\s+of|rather\s+than|relax(?:es|ing)?\s+(?:the\s+)?|free\s+of|absent|lacks?)\b|"
+    r"(?:不可|不能|禁止|严禁|不允许|不得|拒绝|非|无|无需|未采用|不采用|不假设|摒弃|摆脱|避免|忽略|区别于|不同于))",
+    re.I,
+)
+_POST_NEG_RE = re.compile(
+    r"^\s*(?:is|are|was|were|be|being)?\s*(?:strictly\s+)?(?:prohibited|forbidden|disallowed|not\s+permitted|not\s+allowed|excluded|impossible|avoided|banned)\b"
+    r"|^\s*(?:被禁止|不允许|不可行|不得使用|不适用)",
+    re.I,
+)
+_CLAUSE_BOUNDARY_RE = re.compile(r"[.;!?。；！？\n]")
+
+
+def _norm_hyphens_preserve_len(text: str) -> str:
+    return _UNICODE_HYPHEN_RE.sub("-", text or "")
+
+
+def _is_negated_context(norm_text: str, start: int, end: int) -> bool:
+    """Check clause-local left/right negation around `[start:end]`."""
+    lo = max(0, start - 48)
+    left = norm_text[lo:start]
+    # Keep only text after last clause boundary
+    parts = _CLAUSE_BOUNDARY_RE.split(left)
+    left_clause = parts[-1]
+    # Immediate hyphenated prefix like "non-preemptive" or "uninterruptible"
+    if re.search(r"(?:^|[\s(/\[,;])(?:non|un)[- ]?$", left_clause, re.I):
+        return True
+    # Check left negation cue (excluding false negators like "not only" / "不仅")
+    m_neg = None
+    for cand in _PRE_NEG_RE.finditer(left_clause):
+        m_neg = cand
+    if m_neg is not None:
+        between = left_clause[m_neg.end() :]
+        if not _FALSE_NEGATOR_RE.search(left_clause[: m_neg.end()]) and len(between) <= 28:
+            # Ensure contrast word like "but" didn't reset the polarity
+            if not re.search(r"\b(?:but|however|whereas|while)\b|(?:但|但是|而|然而)", between, re.I):
+                return True
+    # Check post-match negation within same clause
+    hi = min(len(norm_text), end + 36)
+    right = _CLAUSE_BOUNDARY_RE.split(norm_text[end:hi])[0]
+    if _POST_NEG_RE.search(right):
+        return True
+    return False
+
+
+def _affirmed_matches(
+    pattern: re.Pattern[str],
+    norm_text: str,
+    *,
+    exclude_spans: list[tuple[int, int]] | None = None,
+    treat_self_negated_as_affirmative: bool = False,
+) -> list[re.Match[str]]:
+    """Return all matches of `pattern` in `norm_text` that are not negated in their local clause."""
+    out: list[re.Match[str]] = []
+    for m in pattern.finditer(norm_text):
+        if exclude_spans and any(a <= m.start() and m.end() <= b for a, b in exclude_spans):
+            continue
+        if not treat_self_negated_as_affirmative and _is_negated_context(norm_text, m.start(), m.end()):
+            continue
+        if treat_self_negated_as_affirmative:
+            # For alignment phrases like "non-preemptive" or "fairness constraint", reject double-negation
+            # such as "ignores fairness constraints" or "without CVaR"
+            lo = max(0, m.start() - 32)
+            left_clause = _CLAUSE_BOUNDARY_RE.split(norm_text[lo : m.start()])[-1]
+            if re.search(
+                r"(?:\b(?:without|ignores?|ignoring|lacks?|absent|no|not)\b|(?:忽略|不考虑|无|缺少))\s*(?:any\s+)?$",
+                left_clause,
+                re.I,
+            ):
+                continue
+        out.append(m)
+    return out
+
 
 def assess_transfer_feasibility(
     *,
@@ -663,46 +906,123 @@ def assess_transfer_feasibility(
     target_profile: str,
     shared_motifs: list[str],
     lang: str = "en",
+    source_anchors: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Evaluate L4 transfer feasibility, explicit assumption conflicts, and validation blueprint."""
+    """Evaluate L4 transfer feasibility with polarity-aware assumption conflict guardrails."""
     is_zh = lang == "zh"
+    norm_tgt = _norm_hyphens_preserve_len(target_text or "")
+
+    # Evaluate per anchor when provided so one aligned anchor never hides another anchor's risky assumption
+    anchor_units: list[tuple[str | None, str]] = (
+        [(pid, _norm_hyphens_preserve_len(txt)) for pid, txt in source_anchors]
+        if source_anchors
+        else [(None, _norm_hyphens_preserve_len(source_text or ""))]
+    )
+
     conflicts: list[dict[str, Any]] = []
+    precautions: list[dict[str, Any]] = []
+    verified_alignments: list[dict[str, Any]] = []
     adaptations: list[str] = []
     validations: list[str] = []
 
     for g in TRANSFER_GUARDRAILS:
-        src_m = g.source_re.search(source_text or "")
-        tgt_m = g.target_re.search(target_text or "")
+        tgt_matches = _affirmed_matches(g.target_re, norm_tgt)
+        tgt_m = tgt_matches[0] if tgt_matches else None
         profile_precaution = target_profile in g.precaution_profiles
 
-        basis: str | None = None
-        if src_m and tgt_m:
-            basis = "explicit_both"
-        elif src_m and profile_precaution:
-            basis = "explicit_source_profile_precaution"
-        elif tgt_m and profile_precaution and g.rule_id in ("F01", "F03", "F04") and source_profile != target_profile:
-            # Precautionary reminder when target explicitly raises safety/equity constraints
-            basis = "explicit_target_assumption_unknown"
+        risk_hits: list[tuple[str | None, str, re.Match[str]]] = []
+        aligned_hits: list[tuple[str | None, str, re.Match[str]]] = []
 
-        if not basis:
+        for pid, norm_src in anchor_units:
+            a_matches = _affirmed_matches(g.source_aligned_re, norm_src, treat_self_negated_as_affirmative=True)
+            a_spans = [(m.start(), m.end()) for m in a_matches]
+            r_matches = _affirmed_matches(g.source_re, norm_src, exclude_spans=a_spans)
+
+            # For F03 (mean-only) and F04 (aggregate-only) and F06 (offline-only):
+            # if the SAME anchor explicitly implements CVaR/fairness/online real-time dispatch,
+            # mentioning "expected cost" or "makespan" or "offline baseline" does NOT make it mean/offline-only.
+            if a_matches and g.rule_id in ("F03", "F04", "F06"):
+                r_matches = []
+
+            if a_matches:
+                aligned_hits.append((pid, norm_src, a_matches[0]))
+            if r_matches:
+                risk_hits.append((pid, norm_src, r_matches[0]))
+
+        if aligned_hits and not risk_hits:
+            a_pid, a_txt, a_m = aligned_hits[0]
+            verified_alignments.append({
+                "rule_id": g.rule_id,
+                "source_paper_id": a_pid,
+                "source_evidence": _snippet_around(a_txt, a_m.start(), a_m.end(), 55),
+                "target_constraint": g.target_constraint_zh if is_zh else g.target_constraint_en,
+            })
             continue
 
-        conflicts.append({
-            "rule_id": g.rule_id,
-            "severity": g.severity if basis != "explicit_target_assumption_unknown" else "medium",
-            "basis": basis,
-            "source_assumption": g.source_assumption_zh if is_zh else g.source_assumption_en,
-            "source_evidence": _snippet_around(source_text, src_m.start(), src_m.end(), 55) if src_m else None,
-            "target_constraint": g.target_constraint_zh if is_zh else g.target_constraint_en,
-            "target_evidence": _snippet_around(target_text, tgt_m.start(), tgt_m.end(), 55) if tgt_m else None,
-            "required_adaptation": g.adaptation_zh if is_zh else g.adaptation_en,
-        })
-        adp = g.adaptation_zh if is_zh else g.adaptation_en
-        val = g.validation_zh if is_zh else g.validation_en
-        if adp not in adaptations:
-            adaptations.append(adp)
-        if val not in validations:
-            validations.append(val)
+        if risk_hits and aligned_hits:
+            # Mixed across anchors (or explicit mixed wording inside an anchor): flag for manual review without auto-HIGH
+            r_pid, r_txt, r_m = risk_hits[0]
+            conflicts.append({
+                "rule_id": g.rule_id,
+                "severity": "medium",
+                "basis": "mixed_source_evidence",
+                "source_paper_id": r_pid,
+                "source_assumption": g.source_assumption_zh if is_zh else g.source_assumption_en,
+                "source_evidence": _snippet_around(r_txt, r_m.start(), r_m.end(), 55),
+                "target_constraint": g.target_constraint_zh if is_zh else g.target_constraint_en,
+                "target_evidence": _snippet_around(norm_tgt, tgt_m.start(), tgt_m.end(), 55) if tgt_m else None,
+                "required_adaptation": g.adaptation_zh if is_zh else g.adaptation_en,
+            })
+            adp = g.adaptation_zh if is_zh else g.adaptation_en
+            val = g.validation_zh if is_zh else g.validation_en
+            if adp not in adaptations:
+                adaptations.append(adp)
+            if val not in validations:
+                validations.append(val)
+            continue
+
+        if risk_hits and (tgt_m or profile_precaution):
+            r_pid, r_txt, r_m = risk_hits[0]
+            basis = "explicit_both" if tgt_m else "explicit_source_profile_precaution"
+            conflicts.append({
+                "rule_id": g.rule_id,
+                "severity": g.severity,
+                "basis": basis,
+                "source_paper_id": r_pid,
+                "source_assumption": g.source_assumption_zh if is_zh else g.source_assumption_en,
+                "source_evidence": _snippet_around(r_txt, r_m.start(), r_m.end(), 55),
+                "target_constraint": g.target_constraint_zh if is_zh else g.target_constraint_en,
+                "target_evidence": _snippet_around(norm_tgt, tgt_m.start(), tgt_m.end(), 55) if tgt_m else None,
+                "required_adaptation": g.adaptation_zh if is_zh else g.adaptation_en,
+            })
+            adp = g.adaptation_zh if is_zh else g.adaptation_en
+            val = g.validation_zh if is_zh else g.validation_en
+            if adp not in adaptations:
+                adaptations.append(adp)
+            if val not in validations:
+                validations.append(val)
+        elif (
+            not risk_hits
+            and not aligned_hits
+            and tgt_m
+            and profile_precaution
+            and g.rule_id in ("F01", "F03", "F04")
+            and source_profile != target_profile
+        ):
+            # Source assumption is not stated in abstract/title: keep as a non-assertive precaution (not an explicit conflict)
+            precautions.append({
+                "rule_id": g.rule_id,
+                "severity": "low",
+                "basis": "explicit_target_assumption_unknown",
+                "check_prompt": (
+                    f"核查源论文是否隐含假设「{g.source_assumption_zh}」（摘要未明确说明）"
+                    if is_zh
+                    else f"Verify whether source paper assumes: {g.source_assumption_en} (not stated in abstract)"
+                ),
+                "target_constraint": g.target_constraint_zh if is_zh else g.target_constraint_en,
+                "target_evidence": _snippet_around(norm_tgt, tgt_m.start(), tgt_m.end(), 55),
+                "required_adaptation": g.adaptation_zh if is_zh else g.adaptation_en,
+            })
 
     # Always append motif-specific adaptations so every card has concrete engineering steps
     for mk in shared_motifs[:3]:
@@ -730,12 +1050,18 @@ def assess_transfer_feasibility(
     for extra_v in validations[:2]:
         base_steps.append(f"+ {extra_v}")
 
-    high_explicit = [c for c in conflicts if c["severity"] == "high" and c["basis"] == "explicit_both"]
-    any_explicit = [c for c in conflicts if c["basis"] in ("explicit_both", "explicit_source_profile_precaution")]
+    # Only block when a single anchor (or undivided text) triggers >= 2 distinct HIGH explicit conflicts
+    high_by_anchor: dict[str | None, set[str]] = {}
+    for c in conflicts:
+        if c["severity"] == "high" and c["basis"] == "explicit_both":
+            high_by_anchor.setdefault(c.get("source_paper_id"), set()).add(c["rule_id"])
+    max_anchor_high = max((len(v) for v in high_by_anchor.values()), default=0)
 
-    if len(high_explicit) >= 2:
+    any_explicit = [c for c in conflicts if c["basis"] in ("explicit_both", "explicit_source_profile_precaution", "mixed_source_evidence")]
+
+    if max_anchor_high >= 2:
         status = "blocked_as_stated"
-    elif any_explicit or conflicts:
+    elif any_explicit or precautions:
         status = "conditional"
     elif not shared_motifs:
         status = "needs_domain_review"
@@ -751,6 +1077,8 @@ def assess_transfer_feasibility(
     return {
         "status": status,
         "assumption_conflicts": conflicts[:5],
+        "precautions": precautions[:5],
+        "verified_alignments": verified_alignments[:5],
         "required_adaptations": adaptations[:5],
         "validation_blueprint": base_steps,
         "feasibility_note": note,

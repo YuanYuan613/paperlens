@@ -4,7 +4,29 @@ All notable changes to **PaperLens** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.6.0] - 2027-01-02
+## [0.6.1] - 2027-01-02
+
+### Fixed (P0/P1/P2 Scientific & Engineering Hardening — Supersedes withdrawn v0.6.0)
+- **P0-1 Default Auto-Routing Crash Fixed (`discover.py`, `profiles.py`, `cli.py`)**:
+  - Fixed `TypeError` when `paperlens discover` or `GET /api/discover` ran without `--target-profile` (which previously omitted required arguments on `route_profile()`).
+  - Upgraded `route_profile()` with optional default arguments, bilingual EN/ZH `keyword_hints` across all built-in and example community profiles, and consistent upfront target resolution across all 4 discovery pillars (`gaps`, `transfers`, `frontiers`, `evidence`). Added `--profiles-config` support to `paperlens discover`.
+- **P0-2 Publication-Cutoff Temporal Invariance Hardened (`schema.py`, `analyzer.py`, `discover.py`, `motifs.py`)**:
+  - Fixed future-profile quota leakage in two-stage candidate shortlisting (`_shortlist_candidates`): `avail_profs` and `_ensure_motifs_index_available()` now strictly filter `discovery_motifs` to `year <= as_of_year`, and `total_corpus_rows` in historical mode reflects the `<= as_of_year` corpus.
+  - Added an additive `paper_analysis_auto_values` sidecar table populated before applying `manual_overrides` during `run_batch_analysis()`, so historical `as_of_year` queries and `backtest_discovery()` restore pre-override automated snapshots even after post-hoc overrides and batch re-analysis.
+  - Fixed canonical multi-profile row deduplication in `_base_joined_cte` and `rebuild_discovery_motifs()`, per-paper motif extraction fallback on full abstracts, unified canonicalization in `backtest_discovery`, `statistics.median` for lag reporting, and `evaluated_k == 0` null guards.
+- **P1-3 Honest L0–L4 Epistemic Gap Wording (`discover.py`, `web.py`)**:
+  - Separated `adjacent_total_n` from `adjacent_l34_n` in `grade_gap()` and transfer cards so adjacent-domain L0–L2 leads are explicitly reported as `"0 at L3/L4 validation tiers (L0–L2 leads only)"` and never mislabeled as L3/L4 validated precedents.
+  - Preserved explicitly requested `target_profile` even when its temporal coverage is 0 (with a transparent coverage warning instead of silently substituting another domain) and replaced year-span (`max - min + 1`) with true `COUNT(DISTINCT year)`.
+- **P1-4 Polarity-Aware Transfer Guardrails `F01–F08` (`motifs.py`, `discover.py`, `web.py`)**:
+  - Added clause-local negation detection (`_is_negated_context`), per-anchor evaluation (`source_anchors`), `source_aligned_re`, `verified_alignments`, and non-assertive `precautions` so constraint-aligned source methods (e.g., *"non-preemptive blocking flowshop with finite buffers and CVaR fairness"*) are credited as verified alignments rather than false-positive `HIGH` conflicts.
+  - Upgraded `motifs.py` (`MOTIF_REGISTRY_VERSION = "1.1"`) with English plurals, colloquial Chinese research phrasing, unnegated motif matching, and stricter `\bdes\b` / `\brl\b` disambiguation.
+- **P1-5 Concatenated PDF DOI & Comma-Separated Author Merging (`schema.py`, `ingest.py`)**:
+  - Hardened `norm_doi()` and added `_extract_pdf_doi()` to cleanly parse concatenated `doi:10.xxxx/...` and wrapped PDF headers while stripping trailing punctuation.
+  - Upgraded `_extract_author_surnames()` to handle comma-separated PDF author lines (`Jane Müller, John Smith`), Unicode diacritics (NFKD), and inverted RIS lists (`Muller, Jane; Smith, John`) with an author-reliability check, exact-DOI-first lookup, ambiguous title-match protection, and idempotent salted `paper_id` re-imports.
+- **P2 Web Studio Backtest UI & Input Validation (`web.py`, `retrieval.py`, `discover.py`)**:
+  - Added an inline **Historical Backtest** (`🕰️`) control and results panel wired to `POST /api/discover/backtest`, updated transfer cards to display `adjacent_total_n` / `adjacent_l34_n` and `verified_alignments`, added HTTP 400 validation for malformed `as_of_year` / `cutoff_year` inputs, forwarded `seed=0` and `max_candidates`, fixed sparse/1-year frontier spillover windows, and made TF-IDF scoring deterministic with `math.fsum` + tie-breaking.
+
+## [0.6.0] - 2027-01-02 (Withdrawn & superseded by v0.6.1)
 
 ### Added
 - **L3 Cross-Disciplinary Structural Discovery & L4 Transfer Feasibility Engine (`motifs.py`, `discover.py`, `paperlens discover`)**:

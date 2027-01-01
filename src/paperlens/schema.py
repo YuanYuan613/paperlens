@@ -113,6 +113,22 @@ CREATE INDEX IF NOT EXISTS idx_analyses_profile_tier ON paper_analyses(profile_i
 CREATE INDEX IF NOT EXISTS idx_analyses_claim_tier ON paper_analyses(claim_calibration, validation_tier);
 CREATE INDEX IF NOT EXISTS idx_analyses_tier_code ON paper_analyses(validation_tier DESC, code_repo_detected DESC, paper_id);
 
+-- Preserves unmodified automated analysis outputs when manual overrides are materialized into paper_analyses
+-- so historical publication-cutoff backtesting stays invariant even after re-running batch analysis.
+CREATE TABLE IF NOT EXISTS paper_analysis_auto_values (
+    paper_id TEXT NOT NULL,
+    profile_id TEXT NOT NULL,
+    method_primary TEXT,
+    validation_tier INTEGER,
+    validation_label TEXT,
+    primary_outcome TEXT,
+    claim_calibration TEXT,
+    PRIMARY KEY (paper_id, profile_id),
+    FOREIGN KEY (paper_id, profile_id)
+        REFERENCES paper_analyses(paper_id, profile_id)
+        ON DELETE CASCADE
+);
+
 -- Compact structural motif postings table for O(log N) L3 cross-disciplinary retrieval at 100k-500k+ scale
 CREATE TABLE IF NOT EXISTS discovery_motifs (
     paper_id TEXT NOT NULL REFERENCES papers(paper_id) ON DELETE CASCADE,
@@ -233,13 +249,52 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+_DOI_SECOND_MARKER_RE = re.compile(r"(?:https?://|(?:dx\.)?doi\.org/|doi:|10\.\d{4,9}/)", re.I)
+_DOI_GLUED_HEADING_RE = re.compile(
+    r"(?:Abstract|Introduction|Keywords?|Received|Accepted|Available\s*Online|Published|Contents|Journal|Elsevier|Springer|Copyright|©|ISSN|E-?mail|Corresponding|Original|Article|Research|Open\s*Access|Check\s*for\s*updates).*$"
+)
+
+
+def _strip_unmatched_closing_brackets(s: str) -> str:
+    while s:
+        last = s[-1]
+        if last == ")" and s.count(")") > s.count("("):
+            s = s[:-1]
+        elif last == "]" and s.count("]") > s.count("["):
+            s = s[:-1]
+        elif last == "}" and s.count("}") > s.count("{"):
+            s = s[:-1]
+        elif last in ".,;:<>\"'":
+            s = s[:-1]
+        else:
+            break
+    return s
+
+
 def norm_doi(doi: str | None) -> str:
     if not doi:
         return ""
-    s = doi.strip().lower()
-    s = re.sub(r"^https?://(dx\.)?doi\.org/", "", s)
-    s = re.sub(r"^doi:\s*", "", s)
-    return s.strip()
+    s = doi.strip()
+    # Strip repeated leading doi: / https://doi.org/ wrappers in either order
+    for _ in range(3):
+        prev = s
+        s = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", s, flags=re.I)
+        s = re.sub(r"^doi:\s*", "", s, flags=re.I)
+        s = s.strip()
+        if s == prev:
+            break
+    # Truncate concatenated duplicate DOIs or glued URLs (e.g. 10.1016/j.ssci.2024.10650010.1016/...)
+    if len(s) > 4:
+        m_dup = _DOI_SECOND_MARKER_RE.search(s[1:])
+        if m_dup:
+            s = s[: 1 + m_dup.start()]
+    # Trim known glued publisher/section headings before lowercasing (conservative: only after valid 10.xxxx/ suffix)
+    if re.match(r"^10\.\d{4,9}/\S+", s):
+        m_head = _DOI_GLUED_HEADING_RE.search(s)
+        if m_head and m_head.start() >= 10:
+            s = s[: m_head.start()]
+    s = _strip_unmatched_closing_brackets(s.strip())
+    return s.lower().strip()
 
 
 def make_paper_id(doi: str | None, openalex_id: str | None, title: str) -> str:

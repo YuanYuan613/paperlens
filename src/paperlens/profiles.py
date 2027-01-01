@@ -96,8 +96,10 @@ SAFETY_EVACUATION_PROFILE = DomainProfile(
         "evacuation",
     ),
     keyword_hints=(
-        "evacuation", "egress", "pedestrian", "crowd dynamics", "fire safety",
-        "wheelchair", "hospital ward", "handover", "patient transport", "safety culture",
+        "evacuation", "evacuate", "egress", "pedestrian", "crowd dynamics", "fire safety",
+        "wheelchair", "hospital ward", "hospital evacuation", "patient transfer", "emergency evacuation",
+        "handover", "patient transport", "safety culture",
+        "疏散", "撤离", "转运", "危重患者", "重症病人", "医院疏散", "院内转运", "病房", "担架", "救护车", "消防安全", "人群疏散",
     ),
     method_rules=(
         Rule("Review / Meta-analysis", r"\b(systematic review|scoping review|meta[- ]analysis|bibliometric|literature review|state[- ]of[- ]the[- ]art review)\b", 2.4, "title"),
@@ -175,7 +177,9 @@ AI_CS_SYSTEMS_PROFILE = DomainProfile(
     ),
     keyword_hints=(
         "large language model", "llm", "transformer", "reinforcement learning", "multi-agent",
+        "artificial intelligence", "machine learning", "deep learning",
         "benchmark", "ablation", "neural network", "distributed system", "digital twin", "robotics",
+        "人工智能", "机器学习", "深度学习", "大语言模型", "大模型", "强化学习", "神经网络", "多智能体", "计算机视觉", "分布式系统",
     ),
     method_rules=(
         Rule("Survey / Taxonomy / Position Paper", r"\b(survey|taxonomy|comprehensive review|systematic literature review|position paper|roadmap)\b", 2.8, "title"),
@@ -248,6 +252,8 @@ MATH_STAT_NUMERICAL_PROFILE = DomainProfile(
     keyword_hints=(
         "estimator", "asymptotic", "bayesian", "finite element", "finite difference", "runge-kutta",
         "convergence rate", "lyapunov", "control barrier", "convex optimization", "milp", "pde",
+        "optimization", "optimisation", "operations research", "integer programming",
+        "最优化", "优化", "运筹学", "数学规划", "整数规划", "凸优化", "鲁棒优化", "随机规划", "数值计算", "偏微分方程", "贝叶斯", "控制理论",
     ),
     method_rules=(
         Rule("Review / Tutorial / Monograph", r"\b(review|survey|tutorial|primer|overview of)\b", 2.4, "title"),
@@ -314,8 +320,9 @@ PHILOSOPHY_ETHICS_PROFILE = DomainProfile(
         "science policy",
     ),
     keyword_hints=(
-        "ethics", "moral", "consent", "justice", "epistemology", "precautionary", "risk imposition",
-        "deontological", "contractualism", "normative", "fairness", "triage",
+        "ethics", "bioethics", "moral", "consent", "justice", "distributive justice", "epistemology",
+        "precautionary", "risk imposition", "deontological", "contractualism", "normative", "fairness", "triage",
+        "伦理", "道德", "分配正义", "知情同意", "生命伦理", "认识论", "哲学",
     ),
     method_rules=(
         Rule("Normative / Conceptual Ethical Analysis", r"\b(normative|moral (?:duty|obligation|permissibility|responsibility|status)|contractualism|consequentialism|deontolog|virtue ethics|rights[- ]based|thought experiment|justice|fairness|autonomy|dignity|equity|ethical (?:framework|principles?|implications?))\b", 1.6, "body"),
@@ -382,6 +389,7 @@ INTERDISCIPLINARY_SCIENCE_PROFILE = DomainProfile(
     ),
     keyword_hints=(
         "climate", "urban", "network", "ecology", "energy", "infrastructure", "spatial", "complex system",
+        "气候变化", "城市系统", "生态系统", "能源系统", "基础设施", "复杂网络", "空间分析",
     ),
     method_rules=(
         Rule("Review / Perspective / Synthesis", r"\b(review|perspective|synthesis|meta[- ]analysis|roadmap)\b", 1.8, "title"),
@@ -499,16 +507,45 @@ def register_profile_overrides(config_path: str | Path) -> dict[str, DomainProfi
     return PROFILES
 
 
+_CJK_CHAR_RE = re.compile(r"[\u4e00-\u9fff]")
+_GENERIC_ZH_HINTS = {"优化", "公平", "哲学", "伦理", "网络"}
+_HEALTHCARE_ZH_RE = re.compile(r"医院|病房|患者|病人|重症|危重|医护|icu", re.I)
+_EVAC_ZH_RE = re.compile(r"疏散|撤离|转运|转移|撤出|送出去|抬出去")
+
+
+def _profile_keyword_score(prof: DomainProfile, blob: str) -> int:
+    """Compute boundary-safe EN/ZH keyword routing score for a DomainProfile."""
+    score = 0
+    seen: set[str] = set()
+    for raw_kw in prof.keyword_hints:
+        kw = raw_kw.lower().strip()
+        if not kw or kw in seen:
+            continue
+        seen.add(kw)
+        if _CJK_CHAR_RE.search(kw):
+            if kw in blob:
+                score += 1 if kw in _GENERIC_ZH_HINTS else 2
+        elif len(kw) <= 4 and kw.isalnum():
+            if re.search(rf"(?<![a-z0-9]){re.escape(kw)}(?![a-z0-9])", blob):
+                score += 1
+        else:
+            if kw in blob:
+                score += 1
+    if prof.profile_id == "safety_evacuation" and _HEALTHCARE_ZH_RE.search(blob) and _EVAC_ZH_RE.search(blob):
+        score += 3
+    return score
+
+
 def route_profile(
-    domain_tag: str | None,
-    journal_group: str | None,
-    journal: str | None,
-    title: str | None,
-    abstract: str | None,
+    domain_tag: str | None = None,
+    journal_group: str | None = None,
+    journal: str | None = None,
+    title: str | None = None,
+    abstract: str | None = None,
     *,
     profiles: dict[str, DomainProfile] | None = None,
 ) -> DomainProfile:
-    """Deterministically route a paper to the most appropriate domain profile."""
+    """Deterministically route a paper or natural-language query to the best-matching domain profile."""
     active_profiles = profiles or PROFILES
     dt = (domain_tag or "").strip().lower()
     jg = (journal_group or "").strip().lower()
@@ -529,7 +566,7 @@ def route_profile(
         best_prof = None
         best_score = 0
         for prof in active_profiles.values():
-            score = sum(1 for kw in prof.keyword_hints if kw in blob)
+            score = _profile_keyword_score(prof, blob)
             if score > best_score:
                 best_score = score
                 best_prof = prof
@@ -546,7 +583,7 @@ def route_profile(
     best_prof = active_profiles.get("interdisciplinary_science", INTERDISCIPLINARY_SCIENCE_PROFILE)
     best_score = 0
     for prof in active_profiles.values():
-        score = sum(1 for kw in prof.keyword_hints if kw in blob)
+        score = _profile_keyword_score(prof, blob)
         if score > best_score:
             best_score = score
             best_prof = prof
