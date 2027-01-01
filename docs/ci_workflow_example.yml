@@ -34,5 +34,6 @@ jobs:
           python -m paperlens doctor --db data/sample_db.sqlite
           python -m paperlens search --db data/sample_db.sqlite "evacuation" --limit 3
           python -m paperlens evaluate --db data/sample_db.sqlite --gold data/gold_sample.jsonl
-          python -m paperlens dashboard --db data/sample_db.sqlite -o /tmp/paperlens_ci_dash.html
+          python -m paperlens dashboard --db data/sample_db.sqlite --lang en -o ci_dash_en.html
+          python -m paperlens dashboard --db data/sample_db.sqlite --lang zh -o ci_dash_zh.html
         shell: bash

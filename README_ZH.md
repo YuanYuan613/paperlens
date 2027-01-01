@@ -1,5 +1,6 @@
 # PaperLens（中文说明 · v0.3.1 科研工具版）
 
+[![CI](https://github.com/YuanYuan613/paperlens/actions/workflows/ci.yml/badge.svg)](https://github.com/YuanYuan613/paperlens/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![Dependencies: Zero](https://img.shields.io/badge/dependencies-zero%20stdlib%20only-brightgreen.svg)](#常用科研工作流命令)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
@@ -7,6 +8,21 @@
 **零外部依赖的科研文献分析与实证对标工具包：支持 OpenAlex/BibTeX 一键建库、多学科方法学蒸馏、统计置信区间期刊基线、PRISMA 证据综合矩阵、金标准一致性评估（Cohen's κ）与单文件全中文离线交互式 HTML 科研看板。**
 
 [English README](./README.md) · [**中文完整使用指南 (`docs/USER_GUIDE_ZH.md`)**](./docs/USER_GUIDE_ZH.md) · [方法学与统计公式规范](./docs/METHODOLOGY.md) · [引用信息 (`CITATION.cff`)](./CITATION.cff)
+
+---
+
+## 全中文离线交互式科研看板预览
+
+一条命令（`paperlens dashboard --db data/sample_db.sqlite --lang zh -o observatory_zh.html`）即可生成单文件、零 CDN、断网可用的中英文双语交互式科研看板：
+
+![PaperLens 中文科研文献可视化分析看板](./docs/assets/dashboard_zh.png)
+
+<details>
+<summary>查看英文看板预览（View English Observatory Preview）</summary>
+
+![PaperLens English Research Observatory](./docs/assets/dashboard_en.png)
+
+</details>
 
 ---
 

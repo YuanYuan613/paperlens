@@ -1,13 +1,28 @@
 # PaperLens
 
+[![CI](https://github.com/YuanYuan613/paperlens/actions/workflows/ci.yml/badge.svg)](https://github.com/YuanYuan613/paperlens/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![Dependencies: Zero](https://img.shields.io/badge/dependencies-zero%20stdlib%20only-brightgreen.svg)](#quick-start-zero-dependencies-python-310)
-[![Tests: Unittest](https://img.shields.io/badge/tests-passing%20(stdlib%20unittest)-brightgreen.svg)](#architecture)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 
 **A zero-dependency scientific research toolkit for multi-domain literature distillation, statistical venue benchmarking, PRISMA evidence synthesis, gold-standard validation, and offline interactive corpus exploration.**
 
 [English](./README.md) · [中文说明](./README_ZH.md) · [中文完整使用指南](./docs/USER_GUIDE_ZH.md) · [Methodology & Statistical Spec](./docs/METHODOLOGY.md) · [Citation (`CITATION.cff`)](./CITATION.cff)
+
+---
+
+## Offline Interactive Research Observatory Preview
+
+Generate a single-file, zero-CDN HTML observatory in English (`--lang en`) or Chinese (`--lang zh`) with 4 inline SVG charts, Wilson 95% CI venue baselines, live faceted search, and 1-click BibTeX/CSV export:
+
+![PaperLens English Research Observatory](./docs/assets/dashboard_en.png)
+
+<details>
+<summary>View Chinese Observatory Preview (查看全中文交互看板预览)</summary>
+
+![PaperLens Chinese Research Observatory](./docs/assets/dashboard_zh.png)
+
+</details>
 
 ---
 

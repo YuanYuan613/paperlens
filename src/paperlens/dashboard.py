@@ -198,7 +198,7 @@ def _load_browser_records(conn: sqlite3.Connection, max_rows: int = 1200) -> lis
     return out
 
 
-def _svg_horizontal_bars(items: list[tuple[str, int, str]], width: int = 560, label_x: int = 210) -> str:
+def _svg_horizontal_bars(items: list[tuple[str, int, str]], width: int = 560, label_x: int = 215) -> str:
     if not items:
         return "<p class='muted'>—</p>"
     max_val = max(v for _, v, _ in items) or 1
@@ -209,9 +209,10 @@ def _svg_horizontal_bars(items: list[tuple[str, int, str]], width: int = 560, la
     for idx, (label, val, color) in enumerate(items):
         y = 10 + idx * row_h
         w = max(4, int(bar_w * (val / max_val)))
-        lbl = html.escape(label[:28])
+        short_lbl = (label[:27] + "…") if len(label) > 28 else label
+        lbl = html.escape(short_lbl)
         parts.append(
-            f"<text x='{label_x - 10}' y='{y + 16}' text-anchor='end' font-size='12' fill='#334155'>{lbl}</text>"
+            f"<text x='{label_x - 10}' y='{y + 16}' text-anchor='end' font-size='11.5' fill='#334155'>{lbl}</text>"
             f"<rect x='{label_x}' y='{y + 4}' width='{w}' height='18' rx='4' fill='{color}' />"
             f"<text x='{label_x + w + 8}' y='{y + 17}' font-size='12' font-weight='600' fill='#0f172a'>{val:,}</text>"
         )
@@ -224,7 +225,7 @@ def _svg_stacked_tiers(by_profile: dict[str, dict[str, Any]], lang: str, width: 
         return "<p class='muted'>—</p>"
     colors = {0: "#cbd5e1", 1: "#93c5fd", 2: "#38bdf8", 3: "#0284c7", 4: "#0f766e"}
     row_h = 34
-    label_x = 185
+    label_x = 205
     bar_w = width - label_x - 20
     height = len(by_profile) * row_h + 36
 
@@ -240,8 +241,10 @@ def _svg_stacked_tiers(by_profile: dict[str, dict[str, Any]], lang: str, width: 
 
     for idx, (pid, st) in enumerate(by_profile.items()):
         y = 26 + idx * row_h
-        lbl = html.escape(_profile_label(pid, lang)[:22])
-        parts.append(f"<text x='{label_x - 10}' y='{y + 15}' text-anchor='end' font-size='12' fill='#334155'>{lbl}</text>")
+        raw_lbl = _profile_label(pid, lang)
+        short_lbl = (raw_lbl[:23] + "…") if len(raw_lbl) > 24 else raw_lbl
+        lbl = html.escape(short_lbl)
+        parts.append(f"<text x='{label_x - 10}' y='{y + 15}' text-anchor='end' font-size='11.5' fill='#334155'>{lbl}</text>")
         dist = st.get("validation_tier_dist") or {}
         tot = sum(dist.values()) or 1
         cur_x = float(label_x)
@@ -328,7 +331,7 @@ def build_dashboard_html(
         (_profile_label(pid, use_lang), st["n_total"], palette.get(pid, "#475569"))
         for pid, st in analytics["by_profile"].items()
     ]
-    svg_domains = _svg_horizontal_bars(domain_bars, label_x=195)
+    svg_domains = _svg_horizontal_bars(domain_bars, label_x=205)
     svg_years = _svg_yearly_bars(analytics["yearly_trend"])
     svg_tiers = _svg_stacked_tiers(analytics["by_profile"], use_lang)
 
@@ -392,18 +395,18 @@ def build_dashboard_html(
   }}
   * {{ box-sizing: border-box; }}
   body {{ margin: 0; font-family: system-ui, -apple-system, 'Microsoft YaHei', 'PingFang SC', 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.55; }}
-  header {{ background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #fff; padding: 26px 28px; }}
-  header h1 {{ margin: 0 0 6px; font-size: 24px; letter-spacing: -0.01em; }}
-  header p {{ margin: 0; color: #cbd5e1; font-size: 13.5px; }}
-  main {{ max-width: 1300px; margin: 0 auto; padding: 22px 24px 56px; }}
-  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 14px; margin-bottom: 20px; }}
-  .kpi {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }}
-  .kpi .lbl {{ font-size: 12px; font-weight: 600; color: var(--muted); }}
-  .kpi .val {{ font-size: 23px; font-weight: 700; margin-top: 4px; color: var(--ink); }}
-  .kpi .sub {{ display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); margin-top: 2px; }}
-  .grid2 {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 18px; margin-bottom: 20px; }}
-  .card {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 20px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }}
-  .card h2 {{ margin: 0 0 12px; font-size: 16px; color: var(--ink); }}
+  header {{ background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #fff; padding: 20px 26px; }}
+  header h1 {{ margin: 0 0 4px; font-size: 22px; letter-spacing: -0.01em; }}
+  header p {{ margin: 0; color: #cbd5e1; font-size: 13px; }}
+  main {{ max-width: 1300px; margin: 0 auto; padding: 18px 24px 48px; }}
+  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 16px; }}
+  .kpi {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 13px 15px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }}
+  .kpi .lbl {{ font-size: 11.5px; font-weight: 600; color: var(--muted); }}
+  .kpi .val {{ font-size: 21px; font-weight: 700; margin-top: 3px; color: var(--ink); }}
+  .kpi .sub {{ display: block; font-size: 11px; font-weight: 500; color: var(--muted); margin-top: 2px; }}
+  .grid2 {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 16px; margin-bottom: 16px; }}
+  .card {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 15px 18px; margin-bottom: 16px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }}
+  .card h2 {{ margin: 0 0 10px; font-size: 15px; color: var(--ink); }}
   .legend {{ font-size: 12px; color: var(--muted); margin-bottom: 8px; }}
   .swatch {{ display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }}
   table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
