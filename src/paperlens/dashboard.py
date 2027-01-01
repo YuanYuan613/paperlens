@@ -1,24 +1,148 @@
-"""Zero-CDN, standalone interactive HTML research dashboard generator.
+"""Zero-CDN, standalone bilingual (English / Chinese) interactive HTML research observatory.
 
 Exports a self-contained single HTML file with:
-  - KPI cards (papers, full-text coverage, h-index, g-index, open-code rate w/ 95% Wilson CI)
-  - Inline SVG charts (domain distribution, yearly publication & open-code trajectory,
-    validation tier breakdown across domains)
-  - Live client-side faceted search & filtering table (instant keyword, profile, tier,
-    open-code, and citation sorting)
-  - One-click BibTeX copy for any filtered subset right in the browser
+  - Full English (`lang="en"`) and Chinese (`lang="zh"`) interface localization
+  - KPI cards (papers, full-text coverage, h-index/g-index, open-code rate w/ 95% Wilson CI, Shannon H')
+  - 4 inline SVG scientific charts:
+      1. Domain Profile Distribution
+      2. Publication & Open-Code Trajectory
+      3. Validation Tier (L0-L4) Stacked Distribution across Domains
+      4. Top Research Method Families
+  - Empirical Venue Baselines table with Wilson 95% confidence intervals
+  - Live client-side faceted literature explorer (keyword, profile, tier, fulltext, open-code, sort)
+  - One-click BibTeX copy and one-click CSV download right inside the browser
 """
 from __future__ import annotations
 
 import html
 import json
 import sqlite3
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
 from .analytics import compute_corpus_analytics
 from .profiles import PROFILES
 from .schema import has_table
+
+PROFILE_ZH: dict[str, str] = {
+    "safety_evacuation": "安全科学、人群疏散与医院运营",
+    "ai_cs_systems": "人工智能、大模型与计算机系统",
+    "math_stat_numerical": "统计建模、数值分析、运筹与控制",
+    "philosophy_ethics": "风险伦理、哲学与科技治理",
+    "interdisciplinary_science": "地球、城市、能源与复杂系统",
+}
+
+I18N: dict[str, dict[str, str]] = {
+    "en": {
+        "html_lang": "en",
+        "default_title": "PaperLens Research Observatory",
+        "subtitle": "Generated {ts} · Offline Zero-CDN Scientific Dashboard · Powered by PaperLens",
+        "kpi_papers": "Total Papers",
+        "kpi_years": "Years {ymin}–{ymax}",
+        "kpi_ft": "Full-Text Analyzed",
+        "kpi_ft_sub": "{pct}% coverage · mean conf {conf}",
+        "kpi_impact": "Corpus Impact",
+        "kpi_impact_sub": "Median cites {med} (IQR {iqr})",
+        "kpi_code": "Open-Code Rate (FT)",
+        "kpi_code_na": "N/A",
+        "kpi_code_na_sub": "Metadata-only corpus",
+        "kpi_ci": "95% CI [{lo}–{hi}%]",
+        "kpi_div": "Method Diversity (H')",
+        "kpi_div_sub": "Normalized Shannon index [0–1]",
+        "chart_domains": "Domain Profile Distribution",
+        "chart_years": "Publication & Open-Code Trajectory",
+        "legend_all": "All papers",
+        "legend_code": "Full-text with public code repo",
+        "chart_tiers": "Validation Tier (L0–L4) Structure by Domain",
+        "chart_methods": "Top Research Method Families",
+        "sec_venues": "Empirical Venue Baselines (Wilson 95% CI)",
+        "th_venue": "Venue",
+        "th_papers": "Papers",
+        "th_ft": "Full-Text",
+        "th_h": "h-index",
+        "th_le2": "Tier ≤ L2 (95% CI)",
+        "th_ge3": "Tier ≥ L3 (95% CI)",
+        "th_code": "FT Open-Code (95% CI)",
+        "sec_explorer": "Interactive Literature Explorer",
+        "search_ph": "Filter by title, journal, method, outcome, or author...",
+        "all_profiles": "All Profiles",
+        "any_tier": "Any Tier",
+        "sort_cites": "Sort: Citations ↓",
+        "sort_year": "Sort: Year ↓",
+        "sort_tier": "Sort: Tier ↓",
+        "chk_ft": "Full-text only",
+        "chk_code": "Open code only",
+        "btn_bib": "Copy Filtered BibTeX",
+        "btn_csv": "Download Filtered CSV",
+        "th_year": "Year",
+        "th_title": "Title & First Author",
+        "th_prof_meth": "Profile / Method",
+        "th_tier": "Tier",
+        "th_cites": "Cites",
+        "shown_fmt": "({n} matched, displaying top {shown})",
+        "copied_fmt": "Copied {n} BibTeX entries to clipboard.",
+        "footer": "PaperLens Offline Observatory · Loaded top {n} records · Zero external CDNs or trackers",
+        "no_data": "No data available",
+    },
+    "zh": {
+        "html_lang": "zh-CN",
+        "default_title": "PaperLens 科研文献可视化分析看板",
+        "subtitle": "生成时间：{ts} · 纯离线零外链交互式科研可视化工具 · Powered by PaperLens",
+        "kpi_papers": "文献总数",
+        "kpi_years": "年份跨度 {ymin}–{ymax}",
+        "kpi_ft": "本地全文解析数",
+        "kpi_ft_sub": "全文覆盖率 {pct}% · 平均置信度 {conf}",
+        "kpi_impact": "文献库影响力",
+        "kpi_impact_sub": "被引中位数 {med}（四分位距 IQR {iqr}）",
+        "kpi_code": "全文开源代码率",
+        "kpi_code_na": "暂无全文",
+        "kpi_code_na_sub": "当前为纯公开题录库",
+        "kpi_ci": "Wilson 95% 置信区间 [{lo}–{hi}%]",
+        "kpi_div": "方法学多样性 (H')",
+        "kpi_div_sub": "标准化香农多样性指数 [0–1]",
+        "chart_domains": "五大研究领域分布",
+        "chart_years": "历年发文量与开源代码演进趋势",
+        "legend_all": "全部文献",
+        "legend_code": "含公开代码仓库（全文检出）",
+        "chart_tiers": "各学科验证等级（L0–L4）结构占比",
+        "chart_methods": "高频核心研究方法家族 Top 8",
+        "sec_venues": "重点顶刊实证方法学基线（附 Wilson 95% 置信区间）",
+        "th_venue": "期刊 / 会议",
+        "th_papers": "篇数",
+        "th_ft": "全文数",
+        "th_h": "h 指数",
+        "th_le2": "L0–L2 占比 (95% CI)",
+        "th_ge3": "L3–L4 占比 (95% CI)",
+        "th_code": "全文开源率 (95% CI)",
+        "sec_explorer": "交互式文献检索与多维筛选台",
+        "search_ph": "输入关键词实时筛选标题、期刊、方法、指标或作者（支持空格多词）...",
+        "all_profiles": "全部研究领域",
+        "any_tier": "全部验证等级",
+        "sort_cites": "排序：被引数 ↓",
+        "sort_year": "排序：年份 ↓",
+        "sort_tier": "排序：验证等级 ↓",
+        "chk_ft": "仅看有本地全文",
+        "chk_code": "仅看含公开代码",
+        "btn_bib": "一键复制 BibTeX",
+        "btn_csv": "导出当前筛选 CSV",
+        "th_year": "年份",
+        "th_title": "标题与第一作者",
+        "th_prof_meth": "领域画像 / 核心方法",
+        "th_tier": "验证级",
+        "th_cites": "被引",
+        "shown_fmt": "（命中 {n} 篇，当前展示前 {shown} 篇）",
+        "copied_fmt": "已复制 {n} 条 BibTeX 引文到剪贴板。",
+        "footer": "PaperLens 纯离线科研可视化看板 · 已载入前 {n} 篇核心文献 · 无外部 CDN 或数据上传",
+        "no_data": "暂无数据",
+    },
+}
+
+
+def _profile_label(pid: str, lang: str) -> str:
+    if lang == "zh":
+        return PROFILE_ZH.get(pid, pid)
+    return PROFILES[pid].display_name if pid in PROFILES else pid
 
 
 def _load_browser_records(conn: sqlite3.Connection, max_rows: int = 1200) -> list[dict[str, Any]]:
@@ -74,31 +198,76 @@ def _load_browser_records(conn: sqlite3.Connection, max_rows: int = 1200) -> lis
     return out
 
 
-def _svg_horizontal_bars(items: list[tuple[str, int, str]], width: int = 560) -> str:
+def _svg_horizontal_bars(items: list[tuple[str, int, str]], width: int = 560, label_x: int = 210) -> str:
     if not items:
-        return "<p class='muted'>No data available</p>"
+        return "<p class='muted'>—</p>"
     max_val = max(v for _, v, _ in items) or 1
     row_h = 34
     height = len(items) * row_h + 16
-    bar_x = 195
-    bar_w = width - bar_x - 68
-    parts = [f"<svg viewBox='0 0 {width} {height}' width='100%' role='img' aria-label='Domain breakdown'>"]
+    bar_w = width - label_x - 64
+    parts = [f"<svg viewBox='0 0 {width} {height}' width='100%' role='img'>"]
     for idx, (label, val, color) in enumerate(items):
         y = 10 + idx * row_h
         w = max(4, int(bar_w * (val / max_val)))
-        lbl = html.escape(label[:26])
+        lbl = html.escape(label[:28])
         parts.append(
-            f"<text x='{bar_x - 10}' y='{y + 16}' text-anchor='end' font-size='12' fill='#334155'>{lbl}</text>"
-            f"<rect x='{bar_x}' y='{y + 4}' width='{w}' height='18' rx='4' fill='{color}' />"
-            f"<text x='{bar_x + w + 8}' y='{y + 17}' font-size='12' font-weight='600' fill='#0f172a'>{val:,}</text>"
+            f"<text x='{label_x - 10}' y='{y + 16}' text-anchor='end' font-size='12' fill='#334155'>{lbl}</text>"
+            f"<rect x='{label_x}' y='{y + 4}' width='{w}' height='18' rx='4' fill='{color}' />"
+            f"<text x='{label_x + w + 8}' y='{y + 17}' font-size='12' font-weight='600' fill='#0f172a'>{val:,}</text>"
         )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def _svg_stacked_tiers(by_profile: dict[str, dict[str, Any]], lang: str, width: int = 560) -> str:
+    if not by_profile:
+        return "<p class='muted'>—</p>"
+    colors = {0: "#cbd5e1", 1: "#93c5fd", 2: "#38bdf8", 3: "#0284c7", 4: "#0f766e"}
+    row_h = 34
+    label_x = 185
+    bar_w = width - label_x - 20
+    height = len(by_profile) * row_h + 36
+
+    parts = [f"<svg viewBox='0 0 {width} {height}' width='100%' role='img'>"]
+    # Legend row
+    lx = label_x
+    for t in range(5):
+        parts.append(
+            f"<rect x='{lx}' y='4' width='10' height='10' rx='2' fill='{colors[t]}'/>"
+            f"<text x='{lx + 14}' y='13' font-size='11' fill='#475569'>L{t}</text>"
+        )
+        lx += 48
+
+    for idx, (pid, st) in enumerate(by_profile.items()):
+        y = 26 + idx * row_h
+        lbl = html.escape(_profile_label(pid, lang)[:22])
+        parts.append(f"<text x='{label_x - 10}' y='{y + 15}' text-anchor='end' font-size='12' fill='#334155'>{lbl}</text>")
+        dist = st.get("validation_tier_dist") or {}
+        tot = sum(dist.values()) or 1
+        cur_x = float(label_x)
+        for t in range(5):
+            cnt = dist.get(t, dist.get(str(t), 0))
+            if cnt <= 0:
+                continue
+            seg_w = bar_w * (cnt / tot)
+            pct = round(100.0 * cnt / tot, 1)
+            parts.append(
+                f"<rect x='{cur_x:.1f}' y='{y + 3}' width='{max(seg_w, 1.0):.1f}' height='18' fill='{colors[t]}'>"
+                f"<title>L{t}: {cnt} ({pct}%)</title></rect>"
+            )
+            if seg_w >= 30:
+                txt_col = "#0f172a" if t <= 1 else "#ffffff"
+                parts.append(
+                    f"<text x='{cur_x + seg_w / 2:.1f}' y='{y + 15}' text-anchor='middle' font-size='10' font-weight='600' fill='{txt_col}'>{int(round(pct))}%</text>"
+                )
+            cur_x += seg_w
     parts.append("</svg>")
     return "".join(parts)
 
 
 def _svg_yearly_bars(yearly: list[dict[str, Any]], width: int = 560, height: int = 200) -> str:
     if not yearly:
-        return "<p class='muted'>No yearly trajectory available</p>"
+        return "<p class='muted'>—</p>"
     data = yearly[-11:]
     max_p = max(d["papers"] for d in data) or 1
     pad_l, pad_r, pad_t, pad_b = 36, 16, 18, 30
@@ -107,7 +276,7 @@ def _svg_yearly_bars(yearly: list[dict[str, Any]], width: int = 560, height: int
     step = plot_w / max(len(data), 1)
     bw = max(10, min(32, step * 0.62))
 
-    parts = [f"<svg viewBox='0 0 {width} {height}' width='100%' role='img' aria-label='Yearly trend'>"]
+    parts = [f"<svg viewBox='0 0 {width} {height}' width='100%' role='img'>"]
     parts.append(
         f"<line x1='{pad_l}' y1='{pad_t + plot_h}' x2='{width - pad_r}' y2='{pad_t + plot_h}' stroke='#cbd5e1' stroke-width='1'/>"
     )
@@ -136,9 +305,14 @@ def _svg_yearly_bars(yearly: list[dict[str, Any]], width: int = 560, height: int
 def build_dashboard_html(
     conn: sqlite3.Connection,
     *,
-    title: str = "PaperLens Research Observatory",
+    title: str | None = None,
     max_rows: int = 1200,
+    lang: str = "en",
 ) -> str:
+    loc = I18N["zh"] if lang.lower().startswith("zh") else I18N["en"]
+    use_lang = "zh" if lang.lower().startswith("zh") else "en"
+    page_title = title or loc["default_title"]
+
     analytics = compute_corpus_analytics(conn)
     records = _load_browser_records(conn, max_rows=max_rows)
     ov = analytics["overall"]
@@ -151,25 +325,31 @@ def build_dashboard_html(
         "interdisciplinary_science": "#e11d48",
     }
     domain_bars = [
-        (
-            PROFILES[pid].display_name.split(",")[0] if pid in PROFILES else pid,
-            st["n_total"],
-            palette.get(pid, "#475569"),
-        )
+        (_profile_label(pid, use_lang), st["n_total"], palette.get(pid, "#475569"))
         for pid, st in analytics["by_profile"].items()
     ]
-    svg_domains = _svg_horizontal_bars(domain_bars)
+    svg_domains = _svg_horizontal_bars(domain_bars, label_x=195)
     svg_years = _svg_yearly_bars(analytics["yearly_trend"])
+    svg_tiers = _svg_stacked_tiers(analytics["by_profile"], use_lang)
+
+    # Top method families across corpus
+    method_counts: Counter[str] = Counter()
+    for st in analytics["by_profile"].values():
+        for m, cnt in (st.get("top_methods") or {}).items():
+            method_counts[m] += int(cnt)
+    top_method_bars = [(m, c, "#0f766e") for m, c in method_counts.most_common(8)]
+    svg_methods = _svg_horizontal_bars(top_method_bars, label_x=235)
 
     # Venue rows HTML
     venue_rows_html = []
-    for venue, st in list(analytics["top_venues"].items())[:12]:
+    for venue, st in list(analytics["top_venues"].items())[:14]:
         ci_code = st.get("fulltext_code_repo_ci")
         code_txt = (
-            f"{ci_code['pct']}% [{ci_code['lo']}–{ci_code['hi']}%]"
+            f"{ci_code['pct']}% <span class='ci'>[{ci_code['lo']}–{ci_code['hi']}]</span>"
             if ci_code and st["n_fulltext"] > 0
             else "—"
         )
+        ci_le2 = st.get("validation_le2_ci", {"pct": st["validation_le2_pct"], "lo": 0, "hi": 0})
         ci_ge3 = st.get("validation_ge3_ci", {"pct": st["validation_ge3_pct"], "lo": 0, "hi": 0})
         venue_rows_html.append(
             "<tr>"
@@ -177,45 +357,49 @@ def build_dashboard_html(
             f"<td class='num'>{st['n_total']}</td>"
             f"<td class='num'>{st['n_fulltext']}</td>"
             f"<td class='num'>{st.get('h_index', 0)}</td>"
+            f"<td class='num'>{ci_le2['pct']}% <span class='ci'>[{ci_le2['lo']}–{ci_le2['hi']}]</span></td>"
             f"<td class='num'>{ci_ge3['pct']}% <span class='ci'>[{ci_ge3['lo']}–{ci_ge3['hi']}]</span></td>"
             f"<td class='num'>{code_txt}</td>"
             "</tr>"
         )
 
     code_ci = ov.get("fulltext_code_repo_ci")
-    code_kpi = (
-        f"{code_ci['pct']}% <span class='sub'>95% CI [{code_ci['lo']}–{code_ci['hi']}%]</span>"
-        if code_ci and ov["n_fulltext"] > 0
-        else "N/A <span class='sub'>Metadata-only corpus</span>"
-    )
+    if code_ci and ov["n_fulltext"] > 0:
+        code_kpi = f"{code_ci['pct']}% <span class='sub'>{loc['kpi_ci'].format(lo=code_ci['lo'], hi=code_ci['hi'])}</span>"
+    else:
+        code_kpi = f"{loc['kpi_code_na']} <span class='sub'>{loc['kpi_code_na_sub']}</span>"
 
     records_json = json.dumps(records, ensure_ascii=False).replace("</", "<\\/")
+    profile_map_json = json.dumps(
+        {pid: _profile_label(pid, use_lang) for pid in analytics["by_profile"]},
+        ensure_ascii=False,
+    )
     profile_opts = "".join(
-        f"<option value='{html.escape(pid)}'>{html.escape(PROFILES[pid].display_name if pid in PROFILES else pid)}</option>"
+        f"<option value='{html.escape(pid)}'>{html.escape(_profile_label(pid, use_lang))}</option>"
         for pid in analytics["by_profile"]
     )
 
     return f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="{loc['html_lang']}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{html.escape(title)}</title>
+<title>{html.escape(page_title)}</title>
 <style>
   :root {{
     --bg: #f8fafc; --card: #ffffff; --ink: #0f172a; --muted: #475569;
     --border: #e2e8f0; --accent: #0284c7; --accent-soft: #e0f2fe;
   }}
   * {{ box-sizing: border-box; }}
-  body {{ margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }}
+  body {{ margin: 0; font-family: system-ui, -apple-system, 'Microsoft YaHei', 'PingFang SC', 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.55; }}
   header {{ background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #fff; padding: 26px 28px; }}
-  header h1 {{ margin: 0 0 6px; font-size: 24px; letter-spacing: -0.02em; }}
+  header h1 {{ margin: 0 0 6px; font-size: 24px; letter-spacing: -0.01em; }}
   header p {{ margin: 0; color: #cbd5e1; font-size: 13.5px; }}
-  main {{ max-width: 1280px; margin: 0 auto; padding: 22px 24px 56px; }}
-  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 20px; }}
+  main {{ max-width: 1300px; margin: 0 auto; padding: 22px 24px 56px; }}
+  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 14px; margin-bottom: 20px; }}
   .kpi {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }}
-  .kpi .lbl {{ font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }}
-  .kpi .val {{ font-size: 24px; font-weight: 700; margin-top: 4px; color: var(--ink); }}
+  .kpi .lbl {{ font-size: 12px; font-weight: 600; color: var(--muted); }}
+  .kpi .val {{ font-size: 23px; font-weight: 700; margin-top: 4px; color: var(--ink); }}
   .kpi .sub {{ display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); margin-top: 2px; }}
   .grid2 {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 18px; margin-bottom: 20px; }}
   .card {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 20px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }}
@@ -230,8 +414,10 @@ def build_dashboard_html(
   .controls {{ display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; align-items: center; }}
   .controls input, .controls select {{ padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; background: #fff; }}
   .controls input[type='search'] {{ flex: 1; min-width: 240px; }}
-  .btn {{ background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }}
+  .btn {{ background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 8px 13px; font-size: 13px; font-weight: 600; cursor: pointer; }}
   .btn:hover {{ background: #0369a1; }}
+  .btn.secondary {{ background: #0f766e; }}
+  .btn.secondary:hover {{ background: #115e59; }}
   .badge {{ display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--accent-soft); color: #0369a1; }}
   .badge.code {{ background: #dcfce7; color: #166534; }}
   .badge.tier {{ background: #f1f5f9; color: #334155; }}
@@ -244,67 +430,89 @@ def build_dashboard_html(
 </head>
 <body>
 <header>
-  <h1>{html.escape(title)}</h1>
-  <p>Generated {html.escape(analytics['generated_at'])} · Offline Zero-CDN Research Dashboard · Powered by PaperLens</p>
+  <h1>{html.escape(page_title)}</h1>
+  <p>{html.escape(loc['subtitle'].format(ts=analytics['generated_at']))}</p>
 </header>
 <main>
   <section class="kpis">
-    <div class="kpi"><div class="lbl">Total Papers</div><div class="val">{ov['n_total']:,}<span class="sub">Years {ov.get('year_min') or '-'}–{ov.get('year_max') or '-'}</span></div></div>
-    <div class="kpi"><div class="lbl">Full-Text Analyzed</div><div class="val">{ov['n_fulltext']:,}<span class="sub">{ov.get('fulltext_pct', 0)}% coverage · conf {ov.get('avg_confidence', 0)}</span></div></div>
-    <div class="kpi"><div class="lbl">Corpus Impact</div><div class="val">h={ov.get('h_index', 0)} / g={ov.get('g_index', 0)}<span class="sub">Median cites {ov.get('citation_quantiles', {}).get('median', 0)} (IQR {ov.get('citation_quantiles', {}).get('iqr', 0)})</span></div></div>
-    <div class="kpi"><div class="lbl">Open-Code Rate (FT)</div><div class="val">{code_kpi}</div></div>
-    <div class="kpi"><div class="lbl">Method Diversity (H')</div><div class="val">{ov.get('method_diversity_shannon', 0)}<span class="sub">Normalized Shannon index [0–1]</span></div></div>
+    <div class="kpi"><div class="lbl">{loc['kpi_papers']}</div><div class="val">{ov['n_total']:,}<span class="sub">{loc['kpi_years'].format(ymin=ov.get('year_min') or '-', ymax=ov.get('year_max') or '-')}</span></div></div>
+    <div class="kpi"><div class="lbl">{loc['kpi_ft']}</div><div class="val">{ov['n_fulltext']:,}<span class="sub">{loc['kpi_ft_sub'].format(pct=ov.get('fulltext_pct', 0), conf=ov.get('avg_confidence', 0))}</span></div></div>
+    <div class="kpi"><div class="lbl">{loc['kpi_impact']}</div><div class="val">h={ov.get('h_index', 0)} / g={ov.get('g_index', 0)}<span class="sub">{loc['kpi_impact_sub'].format(med=ov.get('citation_quantiles', {}).get('median', 0), iqr=ov.get('citation_quantiles', {}).get('iqr', 0))}</span></div></div>
+    <div class="kpi"><div class="lbl">{loc['kpi_code']}</div><div class="val">{code_kpi}</div></div>
+    <div class="kpi"><div class="lbl">{loc['kpi_div']}</div><div class="val">{ov.get('method_diversity_shannon', 0)}<span class="sub">{loc['kpi_div_sub']}</span></div></div>
   </section>
 
   <section class="grid2">
     <div class="card">
-      <h2>Domain Profile Distribution</h2>
+      <h2>{loc['chart_domains']}</h2>
       {svg_domains}
     </div>
     <div class="card">
-      <h2>Publication &amp; Open-Code Trajectory</h2>
-      <div class="legend"><span class="swatch" style="background:#94a3b8"></span>All papers &nbsp; <span class="swatch" style="background:#0ea5e9"></span>Full-text with public code repo</div>
+      <h2>{loc['chart_years']}</h2>
+      <div class="legend"><span class="swatch" style="background:#94a3b8"></span>{loc['legend_all']} &nbsp; <span class="swatch" style="background:#0ea5e9"></span>{loc['legend_code']}</div>
       {svg_years}
     </div>
   </section>
 
+  <section class="grid2">
+    <div class="card">
+      <h2>{loc['chart_tiers']}</h2>
+      {svg_tiers}
+    </div>
+    <div class="card">
+      <h2>{loc['chart_methods']}</h2>
+      {svg_methods}
+    </div>
+  </section>
+
   <section class="card">
-    <h2>Empirical Venue Baselines (Wilson 95% CI)</h2>
+    <h2>{loc['sec_venues']}</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Venue</th><th class="num">Papers</th><th class="num">Full-Text</th><th class="num">h-index</th><th class="num">Tier &ge; L3 (95% CI)</th><th class="num">FT Open-Code (95% CI)</th></tr></thead>
-        <tbody>{''.join(venue_rows_html) or '<tr><td colspan="6" class="muted">No venues above minimum threshold.</td></tr>'}</tbody>
+        <thead><tr><th>{loc['th_venue']}</th><th class="num">{loc['th_papers']}</th><th class="num">{loc['th_ft']}</th><th class="num">{loc['th_h']}</th><th class="num">{loc['th_le2']}</th><th class="num">{loc['th_ge3']}</th><th class="num">{loc['th_code']}</th></tr></thead>
+        <tbody>{''.join(venue_rows_html) or f'<tr><td colspan="7" class="muted">{loc["no_data"]}</td></tr>'}</tbody>
       </table>
     </div>
   </section>
 
   <section class="card">
-    <h2>Interactive Literature Explorer <span id="matchCount" class="muted"></span></h2>
+    <h2>{loc['sec_explorer']} <span id="matchCount" class="muted"></span></h2>
     <div class="controls">
-      <input id="q" type="search" placeholder="Filter by title, journal, method, outcome, or author...">
-      <select id="prof"><option value="">All Profiles</option>{profile_opts}</select>
+      <input id="q" type="search" placeholder="{html.escape(loc['search_ph'])}">
+      <select id="prof"><option value="">{loc['all_profiles']}</option>{profile_opts}</select>
       <select id="tier">
-        <option value="">Any Tier</option>
+        <option value="">{loc['any_tier']}</option>
         <option value="0">L0</option><option value="1">L1</option><option value="2">L2</option><option value="3">L3</option><option value="4">L4</option>
       </select>
-      <label class="muted"><input id="ftOnly" type="checkbox"> Full-text</label>
-      <label class="muted"><input id="codeOnly" type="checkbox"> Open code</label>
-      <button class="btn" id="copyBib" type="button">Copy Filtered BibTeX</button>
+      <select id="sortBy">
+        <option value="cites">{loc['sort_cites']}</option>
+        <option value="year">{loc['sort_year']}</option>
+        <option value="tier">{loc['sort_tier']}</option>
+      </select>
+      <label class="muted"><input id="ftOnly" type="checkbox"> {loc['chk_ft']}</label>
+      <label class="muted"><input id="codeOnly" type="checkbox"> {loc['chk_code']}</label>
+      <button class="btn" id="copyBib" type="button">{loc['btn_bib']}</button>
+      <button class="btn secondary" id="dlCsv" type="button">{loc['btn_csv']}</button>
     </div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th class="num">Year</th><th>Title &amp; Author</th><th>Venue</th><th>Profile / Method</th><th class="num">Tier</th><th class="num">Cites</th></tr></thead>
+        <thead><tr><th class="num">{loc['th_year']}</th><th>{loc['th_title']}</th><th>{loc['th_venue']}</th><th>{loc['th_prof_meth']}</th><th class="num">{loc['th_tier']}</th><th class="num">{loc['th_cites']}</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
   </section>
-  <footer>PaperLens Offline Observatory · Showing top {len(records):,} records by citation/recency · Zero external trackers or CDNs</footer>
+  <footer>{html.escape(loc['footer'].format(n=f'{len(records):,}'))}</footer>
 </main>
 <script>
 const DATA = {records_json};
+const PMAP = {profile_map_json};
+const SHOWN_FMT = {json.dumps(loc['shown_fmt'], ensure_ascii=False)};
+const COPIED_FMT = {json.dumps(loc['copied_fmt'], ensure_ascii=False)};
+
 const qEl = document.getElementById('q');
 const profEl = document.getElementById('prof');
 const tierEl = document.getElementById('tier');
+const sortEl = document.getElementById('sortBy');
 const ftEl = document.getElementById('ftOnly');
 const codeEl = document.getElementById('codeOnly');
 const tbody = document.getElementById('rows');
@@ -321,6 +529,7 @@ function render() {{
   const tier = tierEl.value;
   const ft = ftEl.checked;
   const code = codeEl.checked;
+  const sortMode = sortEl.value;
 
   currentFiltered = DATA.filter(r => {{
     if (prof && r.p !== prof) return false;
@@ -328,17 +537,26 @@ function render() {{
     if (ft && !r.ft) return false;
     if (code && !r.code) return false;
     if (q) {{
-      const hay = (r.t + ' ' + r.j + ' ' + r.m + ' ' + r.o + ' ' + r.a).toLowerCase();
+      const hay = (r.t + ' ' + r.j + ' ' + r.m + ' ' + r.o + ' ' + r.a + ' ' + (PMAP[r.p] || '')).toLowerCase();
       return q.split(/\\s+/).every(tok => hay.includes(tok));
     }}
     return true;
   }});
 
-  countEl.textContent = `(${{currentFiltered.length.toLocaleString()}} shown)`;
+  if (sortMode === 'year') {{
+    currentFiltered.sort((a, b) => (b.y - a.y) || (b.c - a.c));
+  }} else if (sortMode === 'tier') {{
+    currentFiltered.sort((a, b) => (b.l - a.l) || (b.c - a.c));
+  }} else {{
+    currentFiltered.sort((a, b) => (b.c - a.c) || (b.y - a.y));
+  }}
+
   const slice = currentFiltered.slice(0, 200);
+  countEl.textContent = SHOWN_FMT.replace('{{n}}', currentFiltered.length.toLocaleString()).replace('{{shown}}', slice.length.toLocaleString());
   tbody.innerHTML = slice.map(r => {{
     const link = r.doi ? `<a href="https://doi.org/${{encodeURIComponent(r.doi)}}" target="_blank" rel="noopener">${{esc(r.t)}}</a>` : esc(r.t);
-    const badges = `<span class="badge">${{esc(r.p)}}</span> ${{r.code ? '<span class="badge code">code</span>' : ''}}`;
+    const plbl = PMAP[r.p] || r.p;
+    const badges = `<span class="badge">${{esc(plbl)}}</span> ${{r.code ? '<span class="badge code">code</span>' : ''}}`;
     return `<tr>
       <td class="num">${{r.y || ''}}</td>
       <td><strong>${{link}}</strong><div class="muted">${{esc(r.a)}}</div></td>
@@ -351,17 +569,34 @@ function render() {{
 }}
 
 document.getElementById('copyBib').addEventListener('click', async () => {{
-  const entries = currentFiltered.slice(0, 100).map((r, i) => `@article{{ref${{r.y || 'nd'}}_${{i+1}},\\n  title = {{${{r.t}}}},\\n  author = {{${{r.a || 'Unknown'}}}},\\n  year = {{${{r.y || ''}}}},\\n  journal = {{${{r.j}}}},\\n  doi = {{${{r.doi}}}}\\n}}`).join('\\n\\n');
+  const n = Math.min(currentFiltered.length, 100);
+  const entries = currentFiltered.slice(0, n).map((r, i) => `@article{{ref${{r.y || 'nd'}}_${{i+1}},\\n  title = {{${{r.t}}}},\\n  author = {{${{r.a || 'Unknown'}}}},\\n  year = {{${{r.y || ''}}}},\\n  journal = {{${{r.j}}}},\\n  doi = {{${{r.doi}}}}\\n}}`).join('\\n\\n');
   try {{
     await navigator.clipboard.writeText(entries);
-    alert(`Copied ${{Math.min(currentFiltered.length, 100)}} BibTeX entries to clipboard.`);
+    alert(COPIED_FMT.replace('{{n}}', String(n)));
   }} catch {{
-    prompt('Copy BibTeX below:', entries.slice(0, 2000));
+    prompt('BibTeX:', entries.slice(0, 2000));
   }}
 }});
 
-[qEl, profEl, tierEl, ftEl, codeEl].forEach(el => el.addEventListener('input', render));
-[profEl, tierEl, ftEl, codeEl].forEach(el => el.addEventListener('change', render));
+document.getElementById('dlCsv').addEventListener('click', () => {{
+  const cols = ['y', 't', 'a', 'j', 'p', 'm', 'l', 'c', 'code', 'doi'];
+  const header = ['year', 'title', 'first_author', 'journal', 'profile', 'method', 'validation_tier', 'citations', 'has_code', 'doi'];
+  const csvCell = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const lines = [header.join(',')].concat(currentFiltered.map(r => cols.map(k => csvCell(r[k])).join(',')));
+  const blob = new Blob(['\\uFEFF' + lines.join('\\n')], {{ type: 'text/csv;charset=utf-8;' }});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'paperlens_filtered.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+}});
+
+[qEl, profEl, tierEl, sortEl, ftEl, codeEl].forEach(el => {{
+  el.addEventListener('input', render);
+  el.addEventListener('change', render);
+}});
 render();
 </script>
 </body>
@@ -373,10 +608,14 @@ def write_dashboard(
     conn: sqlite3.Connection,
     out_path: str | Path,
     *,
-    title: str = "PaperLens Research Observatory",
+    title: str | None = None,
     max_rows: int = 1200,
+    lang: str = "en",
 ) -> Path:
     target = Path(out_path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(build_dashboard_html(conn, title=title, max_rows=max_rows), encoding="utf-8")
+    target.write_text(
+        build_dashboard_html(conn, title=title, max_rows=max_rows, lang=lang),
+        encoding="utf-8",
+    )
     return target

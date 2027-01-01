@@ -110,8 +110,8 @@ def extract_limitations_window(body: str, explicit_sections: list[str]) -> str:
             break
     if hits:
         return "\n\n".join(hits)
-    # Fallback to the final 18% of the paper (Discussion / Conclusion)
-    return body[int(len(body) * 0.82) :][-8000:]
+    # Fallback to the final 25% of the paper (Discussion / Conclusion / Caveats)
+    return body[int(len(body) * 0.75) :][-12000:]
 
 
 def extract_availability_window(body: str, explicit_sections: list[str]) -> str:
@@ -158,19 +158,27 @@ def parse_document(title: str, abstract: str, raw_text: str, scope: str) -> Pars
         )
 
     buckets = _slice_sections(body)
+    # If explicit methods section is short (e.g., Nature puts Methods at the end or
+    # uses custom headings like "Simulations" / "Experiments"), enrich with results & body excerpts.
     if buckets["methods"]:
-        own_method = (clean_title + "\n" + clean_abs + "\n\n" + "\n\n".join(buckets["methods"]))[:28_000]
+        meth_blob = "\n\n".join(buckets["methods"])
+        if len(meth_blob) < 2500:
+            n = len(body)
+            meth_blob = meth_blob + "\n\n" + body[int(n * 0.15) : int(n * 0.72)]
+        own_method = (clean_title + "\n" + clean_abs + "\n\n" + meth_blob)[:32_000]
     else:
-        # When headings aren't cleanly preserved (e.g. two-column PDF extraction),
-        # skip the literature-review middle of the intro and combine abstract + middle body.
         n = len(body)
-        own_method = (clean_title + "\n" + clean_abs + "\n\n" + body[int(n * 0.12) : int(n * 0.68)])[:28_000]
+        own_method = (clean_title + "\n" + clean_abs + "\n\n" + body[int(n * 0.12) : int(n * 0.72)])[:32_000]
 
-    results_text = (
-        "\n\n".join(buckets["results"])[:20_000]
-        if buckets["results"]
-        else body[int(len(body) * 0.55) :][:20_000]
-    )
+    if buckets["results"]:
+        res_blob = "\n\n".join(buckets["results"])
+        if len(res_blob) < 2500:
+            res_blob = res_blob + "\n\n" + body[int(len(body) * 0.25) : int(len(body) * 0.85)]
+        results_text = res_blob[:24_000]
+    else:
+        # Note: Nature-format papers put Results BEFORE Methods! Scan [15%, 90%] so Nature results are never missed.
+        results_text = body[int(len(body) * 0.15) : int(len(body) * 0.90)][:24_000]
+
     limitations_text = extract_limitations_window(body, buckets["limitations"])
     availability_text = extract_availability_window(body, buckets["availability"])
 

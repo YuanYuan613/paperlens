@@ -145,6 +145,7 @@ def build_sanitized_sample_db(
     target_db: str | Path,
     *,
     per_profile: int = 30,
+    include_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Create a lightweight, copyright-safe, public-metadata-only SQLite sample for GitHub."""
     src_path = Path(source_db).resolve()
@@ -158,7 +159,7 @@ def build_sanitized_sample_db(
 
     # Select representative, clean, high-signal papers across all 5 domain profiles
     use_v2 = has_table(src, "paper_analyses") and src.execute("SELECT COUNT(*) FROM paper_analyses").fetchone()[0] > 0
-    selected_ids: list[str] = []
+    selected_ids: list[str] = list(include_ids or [])
 
     if use_v2:
         profiles = [r[0] for r in src.execute("SELECT DISTINCT profile_id FROM paper_analyses ORDER BY profile_id").fetchall()]
@@ -177,7 +178,18 @@ def build_sanitized_sample_db(
                    LIMIT ?""",
                 (prof_id, int(per_profile)),
             ).fetchall()
-            selected_ids.extend(r["paper_id"] for r in rows)
+            # Keep total per profile bounded at per_profile while retaining pinned include_ids
+            prof_existing = [
+                pid for pid in selected_ids
+                if src.execute("SELECT 1 FROM paper_analyses WHERE paper_id=? AND profile_id=?", (pid, prof_id)).fetchone()
+            ]
+            need = max(0, int(per_profile) - len(prof_existing))
+            added = 0
+            for r in rows:
+                pid = r["paper_id"]
+                if pid not in selected_ids and added < need:
+                    selected_ids.append(pid)
+                    added += 1
     else:
         rows = src.execute(
             """SELECT paper_id FROM papers

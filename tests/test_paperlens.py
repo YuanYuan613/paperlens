@@ -293,12 +293,33 @@ class PaperLensTestSuite(unittest.TestCase):
                 self.assertIn("TY  - JOUR", ris_p.read_text(encoding="utf-8"))
                 self.assertIn("Evidence Synthesis Matrix", mat_p.read_text(encoding="utf-8"))
 
-                # Standalone offline HTML dashboard
-                dash_p = write_dashboard(conn, tmp_dir / "obs.html", title="Test Observatory")
+                # Test local BibTeX ingestion + deduplication
+                from paperlens.ingest import ingest_file
+                ingest_db = tmp_dir / "ingested.sqlite"
+                iconn = connect(ingest_db)
+                try:
+                    res1 = ingest_file(iconn, bib_p, domain_tag="evacuation_safety")
+                    self.assertEqual(res1["inserted"], 4)
+                    res2 = ingest_file(iconn, bib_p, domain_tag="evacuation_safety")
+                    self.assertEqual(res2["inserted"], 0)
+                    self.assertEqual(res2["skipped_duplicates"], 4)
+                finally:
+                    iconn.close()
+
+                # Standalone offline HTML dashboard (EN + ZH)
+                dash_p = write_dashboard(conn, tmp_dir / "obs.html", title="Test Observatory", lang="en")
                 dash_txt = dash_p.read_text(encoding="utf-8")
                 self.assertIn("Test Observatory", dash_txt)
                 self.assertIn("Copy Filtered BibTeX", dash_txt)
+                self.assertIn("Download Filtered CSV", dash_txt)
                 self.assertNotIn("https://cdn.", dash_txt)
+
+                dash_zh = write_dashboard(conn, tmp_dir / "obs_zh.html", lang="zh")
+                dash_zh_txt = dash_zh.read_text(encoding="utf-8")
+                self.assertIn("PaperLens 科研文献可视化分析看板", dash_zh_txt)
+                self.assertIn("导出当前筛选 CSV", dash_zh_txt)
+                self.assertIn("各学科验证等级（L0–L4）结构占比", dash_zh_txt)
+                self.assertNotIn("https://cdn.", dash_zh_txt)
 
                 # Gold-standard evaluation harness
                 gold_p = tmp_dir / "gold.jsonl"

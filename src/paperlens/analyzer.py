@@ -23,7 +23,7 @@ from .schema import (
 )
 from .sections import ParsedPaper, find_snippet, parse_document
 
-ANALYZER_VERSION = "0.3.0"
+ANALYZER_VERSION = "0.3.1"
 
 STRONG_CLAIM_RE = re.compile(
     r"\b(proves?|guarantees?|eliminates?|solves? (?:the|all)|optimal solution|universally|always outperforms|first to solve|definitive proof)\b",

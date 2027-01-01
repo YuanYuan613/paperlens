@@ -1,9 +1,9 @@
 # PaperLens Multi-Domain Corpus Analytics Report
 
-- **Generated at**: `2027-01-01T12:55:23Z`
+- **Generated at**: `2027-01-01T13:05:30Z`
 - **Source layer**: `paper_analyses`
 - **Total papers**: **150** | **Full-text analyzed**: **0** (0.0%)
-- **Year span**: 2018–2026 | **h-index / g-index**: **93 / 150** | **Median citations (IQR)**: 146.0 (359.75) | **Method Diversity H'**: 0.904
+- **Year span**: 2018–2026 | **h-index / g-index**: **97 / 150** | **Median citations (IQR)**: 153.5 (527.0) | **Method Diversity H'**: 0.95
 
 ---
 
@@ -11,77 +11,73 @@
 
 | Profile | Papers | Full-Text | h-index | Tier >= L3 [95% CI] | FT Open-Code [95% CI] | Dominant Method |
 |---|---:|---:|---:|---:|---:|---|
-| AI, Machine Learning, Multi-Agent & Computer Systems (`ai_cs_systems`) | 30 | 0 | 28 | 20.0% [9.5–37.3%] | — | Survey / Taxonomy / Position Paper |
-| Statistics, Numerical Analysis, Optimization & Control (`math_stat_numerical`) | 30 | 0 | 29 | 3.3% [0.6–16.7%] | — | Mathematical / Statistical Formulation |
-| Interdisciplinary Earth, Urban, Energy & Complex Systems (`interdisciplinary_science`) | 30 | 0 | 28 | 33.3% [19.2–51.2%] | — | Empirical / Modeling Study |
-| Safety, Evacuation & Healthcare Operations (`safety_evacuation`) | 30 | 0 | 9 | 43.3% [27.4–60.8%] | — | Safety Analysis / Conceptual Model |
-| Philosophy, Risk Ethics & Science Policy (`philosophy_ethics`) | 30 | 0 | 21 | 13.3% [5.3–29.7%] | — | Normative / Conceptual Analysis |
+| AI, Machine Learning, Multi-Agent & Computer Systems (`ai_cs_systems`) | 30 | 0 | 28 | 23.3% [11.8–40.9%] | — | Survey / Taxonomy / Position Paper |
+| Statistics, Numerical Analysis, Optimization & Control (`math_stat_numerical`) | 30 | 0 | 28 | 3.3% [0.6–16.7%] | — | Mathematical / Statistical Formulation |
+| Safety, Evacuation & Healthcare Operations (`safety_evacuation`) | 30 | 0 | 16 | 46.7% [30.2–63.9%] | — | Field Drill / Observational Study |
+| Philosophy, Risk Ethics & Science Policy (`philosophy_ethics`) | 30 | 0 | 20 | 30.0% [16.7–47.9%] | — | Normative / Conceptual Ethical Analysis |
+| Interdisciplinary Earth, Urban, Energy & Complex Systems (`interdisciplinary_science`) | 30 | 0 | 29 | 50.0% [33.2–66.8%] | — | Empirical / Econometric / Statistical Modeling |
 
 ## 2. Empirical Venue Baselines (Top Journals / Venues)
 
 | Venue | Papers | Full-Text | h-index | Tier <= L2 [95% CI] | FT Open-Code [95% CI] | Top Admitted Limitation |
 |---|---:|---:|---:|---:|---:|---|
-| BMC medical ethics | 8 | 0 | 5 | 87.5% [52.9–97.8%] | — | `—` |
-| Science and Engineering Ethics | 8 | 0 | 8 | 87.5% [52.9–97.8%] | — | `—` |
-| Scientific Reports | 6 | 0 | 4 | 83.3% [43.6–97.0%] | — | `—` |
-| Nature Communications | 6 | 0 | 6 | 100.0% [61.0–100.0%] | — | `—` |
-| Safety Science | 5 | 0 | 5 | 40.0% [11.8–76.9%] | — | `—` |
-| International journal of disaster risk reduction : IJDR | 5 | 0 | 3 | 80.0% [37.6–96.4%] | — | `—` |
+| Nature Communications | 10 | 0 | 10 | 90.0% [59.6–98.2%] | — | `—` |
+| Safety Science | 10 | 0 | 10 | 50.0% [23.7–76.3%] | — | `—` |
+| Science and Engineering Ethics | 9 | 0 | 9 | 77.8% [45.3–93.7%] | — | `—` |
+| BMC medical ethics | 8 | 0 | 5 | 75.0% [40.9–92.9%] | — | `—` |
+| Nature | 5 | 0 | 5 | 20.0% [3.6–62.4%] | — | `—` |
 | Journal of the American Statistical Association | 5 | 0 | 5 | 80.0% [37.6–96.4%] | — | `—` |
-| ACM Transactions on Software Engineering and Methodolog | 4 | 0 | 4 | 75.0% [30.1–95.4%] | — | `—` |
-| IEEE Transactions on Intelligent Transportation Systems | 4 | 0 | 4 | 100.0% [51.0–100.0%] | — | `—` |
+| Proceedings of the AAAI Conference on Artificial Intell | 4 | 0 | 4 | 75.0% [30.1–95.4%] | — | `—` |
+| IEEE Transactions on Intelligent Transportation Systems | 4 | 0 | 4 | 75.0% [30.1–95.4%] | — | `—` |
 | IEEE Transactions on Automatic Control | 4 | 0 | 4 | 100.0% [51.0–100.0%] | — | `—` |
-| Science China Information Sciences | 3 | 0 | 3 | 100.0% [43.9–100.0%] | — | `—` |
-| Frontiers in psychology | 3 | 0 | 0 | 66.7% [20.8–93.9%] | — | `—` |
-| Statistical Science | 3 | 0 | 3 | 100.0% [43.9–100.0%] | — | `—` |
-| IEEE Transactions on Pattern Analysis and Machine Intel | 2 | 0 | 2 | 100.0% [34.2–100.0%] | — | `—` |
-| ACM Computing Surveys | 2 | 0 | 2 | 100.0% [34.2–100.0%] | — | `—` |
+| SIAM Journal on Scientific Computing | 4 | 0 | 4 | 100.0% [51.0–100.0%] | — | `—` |
+| ACM Transactions on Software Engineering and Methodolog | 3 | 0 | 3 | 66.7% [20.8–93.9%] | — | `—` |
+| Scientific reports | 3 | 0 | 1 | 66.7% [20.8–93.9%] | — | `—` |
+| ACM Transactions on Intelligent Systems and Technology | 2 | 0 | 2 | 100.0% [34.2–100.0%] | — | `—` |
+| Frontiers in psychology | 2 | 0 | 0 | 0.0% [0.0–65.8%] | — | `—` |
+| Computer Methods in Applied Mechanics and Engineering | 2 | 0 | 2 | 100.0% [34.2–100.0%] | — | `—` |
 
 ## 3. Emerging Methodological Trends (2023–2026 vs. 2019–2022, Two-Proportion z-Test)
 
 | Method Family | 2019–2022 | 2023–2026 | Share Shift (pp) | z | p-value |
 |---|---:|---:|---:|---:|---:|
-| Survey / Taxonomy / Position Paper | 0 | 17 | +19.54 | 3.554 | 0.0004 |
-| Empirical / Econometric / Statistical Modeling | 2 | 9 | +6.84 | 1.51 | 0.1310 |
-| Empirical Ethics / Experimental Philosophy / Policy Survey | 2 | 8 | +5.69 | 1.313 | 0.1893 |
-| Empirical / Modeling Study | 4 | 7 | +1.03 | 0.227 | 0.8203 |
-| Normative / Conceptual Analysis | 8 | 3 | -10.59 | -2.339 | 0.0193 |
+| Empirical / Econometric / Statistical Modeling | 6 | 9 | +2.3 | 0.453 | 0.6504 |
 
 ## 4. Cross-Method Combinations (Most Frequent Method Pairs)
 
 | Method Pair | Co-occurring Papers |
 |---|---:|
-| Foundation Model / LLM Reasoning & Alignment + Survey / Taxonomy / Position Paper | 12 |
-| Deep Learning / Multimodal / Robotics + Survey / Taxonomy / Position Paper | 4 |
+| Applied / Bioethics / Risk Governance Analysis + Normative / Conceptual Ethical Analysis | 9 |
+| Empirical Ethics / Experimental Philosophy / Policy Survey + Normative / Conceptual Ethical Analysis | 7 |
+| Foundation Model / LLM Reasoning & Alignment + Survey / Taxonomy / Position Paper | 6 |
+| Applied / Bioethics / Risk Governance Analysis + Literature Review / Legal-Regulatory Analysis | 5 |
 | Agent-Based / Cellular Automata Simulation + Field Drill / Observational Study | 4 |
-| Multi-Agent / Planning / RL System + Survey / Taxonomy / Position Paper | 3 |
+| Applied / Bioethics / Risk Governance Analysis + Empirical Ethics / Experimental Philosophy / Policy Survey | 4 |
+| Literature Review / Legal-Regulatory Analysis + Normative / Conceptual Ethical Analysis | 4 |
+| Control Theory / Stability / Multi-Agent Control + Review / Tutorial / Monograph | 4 |
 | Foundation Model / LLM Reasoning & Alignment + Multi-Agent / Planning / RL System | 3 |
-| Deep Learning / Multimodal / Robotics + Foundation Model / LLM Reasoning & Alignment | 3 |
-| Bayesian / MCMC / Probabilistic Inference + Causal Inference / Econometrics / High-Dim Stats | 3 |
-| Deep Learning / Multimodal / Robotics + Multi-Agent / Planning / RL System | 2 |
-| Foundation Model / LLM Reasoning & Alignment + Systems / Architecture / Data Engineering | 2 |
-| Survey / Taxonomy / Position Paper + Systems / Architecture / Data Engineering | 2 |
+| PDE/ODE Numerical Discretization (FEM/FVM/FDM/Spectral) + SciML / PINNs / Surrogate & Reduced-Order Modeling | 3 |
 
 ## 5. Publication & Open-Code Trajectory (2016+)
 
 | Year | Papers | Full-Text | Full-Text w/ Public Code Repo |
 |---:|---:|---:|---:|
-| 2018 | 6 | 0 | 0 |
-| 2019 | 16 | 0 | 0 |
-| 2020 | 18 | 0 | 0 |
-| 2021 | 12 | 0 | 0 |
-| 2022 | 11 | 0 | 0 |
-| 2023 | 19 | 0 | 0 |
-| 2024 | 22 | 0 | 0 |
-| 2025 | 21 | 0 | 0 |
-| 2026 | 25 | 0 | 0 |
+| 2018 | 5 | 0 | 0 |
+| 2019 | 13 | 0 | 0 |
+| 2020 | 17 | 0 | 0 |
+| 2021 | 21 | 0 | 0 |
+| 2022 | 15 | 0 | 0 |
+| 2023 | 18 | 0 | 0 |
+| 2024 | 24 | 0 | 0 |
+| 2025 | 18 | 0 | 0 |
+| 2026 | 19 | 0 | 0 |
 
 ## 6. Research & Reproducibility Gap Matrix
 
 | Domain Profile | Papers | Full-Text | FT Code Repo (%) | High-Tier Validation >= L3 (%) | Most Common Limitation |
 |---|---:|---:|---:|---:|---|
-| AI, Machine Learning, Multi-Agent & Computer Systems | 30 | 0 | — | 20.0% | `none` |
+| AI, Machine Learning, Multi-Agent & Computer Systems | 30 | 0 | — | 23.3% | `none` |
 | Statistics, Numerical Analysis, Optimization & Control | 30 | 0 | — | 3.3% | `none` |
-| Interdisciplinary Earth, Urban, Energy & Complex Systems | 30 | 0 | — | 33.3% | `none` |
-| Safety, Evacuation & Healthcare Operations | 30 | 0 | — | 43.3% | `none` |
-| Philosophy, Risk Ethics & Science Policy | 30 | 0 | — | 13.3% | `none` |
+| Safety, Evacuation & Healthcare Operations | 30 | 0 | — | 46.7% | `none` |
+| Philosophy, Risk Ethics & Science Policy | 30 | 0 | — | 30.0% | `none` |
+| Interdisciplinary Earth, Urban, Energy & Complex Systems | 30 | 0 | — | 50.0% | `none` |

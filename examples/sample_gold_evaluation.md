@@ -1,6 +1,6 @@
 # PaperLens Automated vs. Gold-Standard Evaluation Report
 
-- **Evaluated at**: `2027-01-01T12:55:23Z`
+- **Evaluated at**: `2027-01-01T13:05:30Z`
 - **Gold records matched**: **25 / 25**
 
 ## Summary Metrics
@@ -10,7 +10,7 @@
 | Domain Profile Routing | 25 | Acc = 1.0 | Macro-F1 = 1.0 | κ = 1.0 | — |
 | Validation Tier (L0–L4) | 25 | Exact = 0.76 | Within-1 = 0.8 | Weighted κ = 0.6507 | MAE = 0.56 |
 | Public Code Repo Detection | 25 | Prec = 1.0 | Rec = 1.0 | κ = 1.0 | F1 = 1.0 |
-| Primary Method Classification | 9 | Exact = 1.0 | Tag-Recall = 1.0 | — | — |
+| Primary Method Classification | 9 | Exact = 0.8889 | Tag-Recall = 1.0 | — | — |
 
 ## Diagnostic Disagreements (for Rubric Calibration)
 

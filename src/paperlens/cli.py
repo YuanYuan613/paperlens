@@ -13,6 +13,7 @@ from .benchmark import benchmark_manuscript, render_benchmark_markdown
 from .dashboard import write_dashboard
 from .evaluate import evaluate_against_gold, render_evaluation_markdown
 from .exports import fetch_records_for_export, save_citation_export
+from .ingest import ingest_file, ingest_openalex
 from .maintenance import build_sanitized_sample_db, export_csv_json, run_doctor
 from .profiles import PROFILES
 from .retrieval import search_papers
@@ -199,7 +200,20 @@ def cmd_override(args: argparse.Namespace) -> int:
 
 
 def cmd_make_sample(args: argparse.Namespace) -> int:
-    info = build_sanitized_sample_db(args.source_db, args.target_db, per_profile=args.per_profile)
+    include_ids: list[str] = []
+    if getattr(args, "pin_gold", None):
+        for line in Path(args.pin_gold).read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line:
+                obj = json.loads(line)
+                if obj.get("paper_id"):
+                    include_ids.append(str(obj["paper_id"]))
+    info = build_sanitized_sample_db(
+        args.source_db,
+        args.target_db,
+        per_profile=args.per_profile,
+        include_ids=include_ids or None,
+    )
     print(json.dumps(info, ensure_ascii=False, indent=2))
     return 0
 
@@ -231,10 +245,16 @@ def cmd_cite(args: argparse.Namespace) -> int:
 def cmd_dashboard(args: argparse.Namespace) -> int:
     conn = connect(args.db, readonly=True)
     try:
-        out_p = write_dashboard(conn, args.out, title=args.title, max_rows=args.max_rows)
+        out_p = write_dashboard(
+            conn,
+            args.out,
+            title=args.title,
+            max_rows=args.max_rows,
+            lang=args.lang,
+        )
     finally:
         conn.close()
-    print(f"Generated standalone offline HTML dashboard -> {out_p}")
+    print(f"Generated standalone offline HTML dashboard ({args.lang}) -> {out_p}")
     return 0
 
 
@@ -258,6 +278,40 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ingest(args: argparse.Namespace) -> int:
+    db_path = Path(args.db)
+    conn = connect(db_path, readonly=False)
+    try:
+        if args.openalex:
+            res = ingest_openalex(
+                conn,
+                args.openalex,
+                max_records=args.max_records,
+                year_min=args.year_min,
+                year_max=args.year_max,
+                issn=args.issn,
+                domain_tag=args.domain or "",
+                journal_group=args.journal_group or "",
+                oa_only=args.oa_only,
+            )
+        elif args.file:
+            res = ingest_file(
+                conn,
+                args.file,
+                domain_tag=args.domain or "",
+                journal_group=args.journal_group or "",
+            )
+        else:
+            raise SystemExit("Provide either --openalex <query> or --file <path.bib|.csv|.json>")
+
+        if args.analyze and res.get("inserted", 0) > 0:
+            res["analysis"] = run_batch_analysis(conn, db_path, rebuild_fts=True)
+    finally:
+        conn.close()
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_profiles(_args: argparse.Namespace) -> int:
     for pid, prof in PROFILES.items():
         print(f"- {pid}: {prof.display_name}")
@@ -273,6 +327,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--version", action="version", version=f"paperlens {__version__}")
     sub = ap.add_subparsers(dest="command", required=True)
+
+    # ingest (OpenAlex API / BibTeX / CSV / JSON)
+    p_in = sub.add_parser("ingest", help="Ingest papers from OpenAlex API or local .bib/.csv/.json files")
+    p_in.add_argument("--db", required=True, help="Target SQLite database (created if missing)")
+    p_in.add_argument("--openalex", default=None, help="OpenAlex search query string")
+    p_in.add_argument("--file", default=None, help="Local .bib, .csv, .json, or .jsonl file path")
+    p_in.add_argument("--max-records", type=int, default=50, help="Max OpenAlex records to fetch")
+    p_in.add_argument("--year-min", type=int, default=None)
+    p_in.add_argument("--year-max", type=int, default=None)
+    p_in.add_argument("--issn", default=None, help="Filter OpenAlex by journal ISSN (e.g. 0925-7535)")
+    p_in.add_argument("--domain", default="", help="Assign domain_tag to imported records")
+    p_in.add_argument("--journal-group", default="", help="Assign journal_group label")
+    p_in.add_argument("--oa-only", action="store_true", help="Only fetch Open Access records from OpenAlex")
+    p_in.add_argument("--analyze", action="store_true", help="Automatically run PaperLens analysis & FTS5 after ingest")
+    p_in.set_defaults(func=cmd_ingest)
 
     # profiles
     p_prof = sub.add_parser("profiles", help="List built-in multi-domain analysis profiles")
@@ -368,10 +437,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_ci.set_defaults(func=cmd_cite)
 
     # dashboard (offline zero-CDN interactive HTML observatory)
-    p_dash = sub.add_parser("dashboard", help="Build a standalone offline HTML interactive research observatory")
+    p_dash = sub.add_parser("dashboard", help="Build a standalone offline HTML interactive research observatory (en / zh)")
     p_dash.add_argument("--db", required=True)
     p_dash.add_argument("--out", "-o", required=True, help="Output HTML file path")
-    p_dash.add_argument("--title", default="PaperLens Research Observatory")
+    p_dash.add_argument("--lang", choices=("en", "zh"), default="en", help="Interface language (en or zh)")
+    p_dash.add_argument("--title", default=None, help="Custom dashboard page title")
     p_dash.add_argument("--max-rows", type=int, default=1200)
     p_dash.set_defaults(func=cmd_dashboard)
 
@@ -388,6 +458,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ms.add_argument("--source-db", required=True)
     p_ms.add_argument("--target-db", required=True)
     p_ms.add_argument("--per-profile", type=int, default=30)
+    p_ms.add_argument("--pin-gold", default=None, help="Optional gold JSONL file whose paper_ids are guaranteed to be included")
     p_ms.set_defaults(func=cmd_make_sample)
 
     return ap

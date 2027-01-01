@@ -7,7 +7,7 @@
 
 **A zero-dependency scientific research toolkit for multi-domain literature distillation, statistical venue benchmarking, PRISMA evidence synthesis, gold-standard validation, and offline interactive corpus exploration.**
 
-[English](./README.md) · [中文说明](./README_ZH.md) · [Methodology & Statistical Spec](./docs/METHODOLOGY.md) · [Citation (`CITATION.cff`)](./CITATION.cff)
+[English](./README.md) · [中文说明](./README_ZH.md) · [中文完整使用指南](./docs/USER_GUIDE_ZH.md) · [Methodology & Statistical Spec](./docs/METHODOLOGY.md) · [Citation (`CITATION.cff`)](./CITATION.cff)
 
 ---
 
@@ -23,20 +23,21 @@ Most literature tools stop at PDF storage or send unpublished drafts to external
 
 ---
 
-## Feature Overview (v0.3.0)
+## Feature Overview (v0.3.1)
 
 | Command | Scientific Capability |
 |---|---|
-| `paperlens analyze` | Non-destructive section-aware multi-domain distillation + SQLite FTS5 Porter-stemmed index |
+| `paperlens ingest` | Zero-dependency **OpenAlex API** & local **BibTeX / CSV / JSON / JSONL** deduplicating corpus builder (`--analyze` ready) |
+| `paperlens analyze` | Non-destructive section-aware multi-domain distillation (Nature/IMRaD-aware) + SQLite FTS5 Porter-stemmed index |
 | `paperlens search` | Weighted SQLite FTS5 **BM25** search + faceted filtering (profile, venue, year, tier, fulltext, open-code) |
 | `paperlens report` | Cross-domain analytics with **Wilson 95% CI**, **h/g-index**, **median/IQR**, **Shannon $H'$**, and **two-proportion $z$-test** shifts |
 | `paperlens benchmark` | Pure-Python **TF-IDF cosine** comparator matching + venue tolerance baselines + pre-submission desk checks |
 | `paperlens cite` | Export filtered subsets directly to **BibTeX (`.bib`)**, **RIS (`.ris`)**, **CSV**, or **PRISMA Evidence Synthesis Matrix (`.md`)** |
 | `paperlens evaluate` | Gold-standard validation harness computing **Accuracy, Macro-F1, Cohen's $\kappa$, Linearly Weighted Ordinal $\kappa_w$, MAE** & error audit |
-| `paperlens dashboard` | Single-file, **zero-CDN offline HTML Research Observatory** with inline SVG charts, live faceted search & one-click BibTeX copy |
+| `paperlens dashboard` | Bilingual (**`--lang en|zh`**) single-file, **zero-CDN offline HTML Research Observatory** with 4 inline SVG charts, live sorting/filtering, and 1-click BibTeX & CSV export |
 | `paperlens override` | Record human expert adjudications (`manual > auto` precedence across re-runs) |
 | `paperlens doctor` | Database integrity, foreign-key, fulltext path, duplicate DOI, and coverage diagnostics |
-| `paperlens make-sample` | Generate a copyright- and privacy-safe, metadata-only SQLite sample for reproducible sharing |
+| `paperlens make-sample` | Generate a copyright- and privacy-safe, metadata-only SQLite sample (supports `--pin-gold`) for reproducible sharing |
 
 ---
 
@@ -67,8 +68,13 @@ paperlens evaluate --db data/sample_db.sqlite --gold data/gold_sample.jsonl
 paperlens cite --db data/sample_db.sqlite --profile safety_evacuation --format matrix -o outputs/evidence_matrix.md
 paperlens cite --db data/sample_db.sqlite --profile safety_evacuation --format bib -o outputs/refs.bib
 
-# 6. Build a standalone offline HTML interactive observatory (open directly in any browser)
-paperlens dashboard --db data/sample_db.sqlite -o outputs/observatory.html
+# 6. Build a standalone offline HTML interactive observatory (English or Chinese)
+paperlens dashboard --db data/sample_db.sqlite --lang en -o outputs/observatory.html
+paperlens dashboard --db data/sample_db.sqlite --lang zh -o outputs/observatory_zh.html
+
+# 7. Or build your own corpus from scratch via OpenAlex or local BibTeX/CSV
+paperlens ingest --db my_corpus.sqlite --openalex "hospital evacuation" --year-min 2020 --max-records 100 --analyze
+paperlens ingest --db my_corpus.sqlite --file my_zotero_export.bib --analyze
 ```
 
 ---
@@ -82,7 +88,7 @@ Running `paperlens evaluate --db data/sample_db.sqlite --gold data/gold_sample.j
 | Domain Profile Routing | 25 | **1.000** | Macro-F1 = **1.000** | $\kappa = \mathbf{1.000}$ |
 | Public Code Repo Detection | 25 | Prec = **1.000** | Rec = **1.000** | $\kappa = \mathbf{1.000}$ |
 | Validation Tier (`L0–L4`, abstract-only) | 25 | Exact = **0.760** | Within-$\pm 1$ = **0.800** | Weighted $\kappa_w = \mathbf{0.651}$ (MAE = 0.56) |
-| Primary Method Classification | 9 | Exact = **1.000** | Tag-Recall = **1.000** | — |
+| Primary Method Classification | 9 | Exact = **0.889** | Tag-Recall = **1.000** | — |
 
 *(Note: Abstract-only validation tier extraction is intentionally conservative; full-text analysis raises evidence recall and confidence.)*
 
@@ -95,19 +101,22 @@ paperlens/
 ├── CITATION.cff                    # Machine-readable academic citation metadata
 ├── docs/
 │   ├── METHODOLOGY.md              # Formal statistical estimators & validation ladder spec
+│   ├── USER_GUIDE_ZH.md            # Complete Chinese user guide & workflow handbook
 │   └── ci_workflow_example.yml     # Ready-to-enable GitHub Actions CI template
 ├── data/
 │   ├── sample_db.sqlite            # 150-paper public metadata demo DB (~1.2 MB, zero copyrighted files)
 │   └── gold_sample.jsonl           # 25-paper multi-domain gold-standard evaluation set
 ├── examples/
-│   ├── sample_observatory.html     # Standalone offline interactive HTML observatory
+│   ├── sample_observatory.html     # Standalone offline interactive HTML observatory (English)
+│   ├── sample_observatory_zh.html  # Standalone offline interactive HTML observatory (Chinese)
 │   ├── sample_corpus_report.md     # Example statistical analytics report
 │   ├── sample_gold_evaluation.md   # Example gold-standard evaluation report
 │   ├── sample_evidence_matrix.md   # Example PRISMA-style evidence synthesis matrix
 │   └── sample_safety_refs.bib      # Example exported BibTeX file
 ├── src/paperlens/
 │   ├── schema.py                   # Additive SQLite schema, provenance & FTS5 setup
-│   ├── sections.py                 # Section-aware academic text decomposition
+│   ├── ingest.py                   # Zero-dependency OpenAlex API & BibTeX/CSV/JSON ingestor
+│   ├── sections.py                 # Section-aware academic text decomposition (IMRaD & Nature)
 │   ├── profiles.py                 # 5 pluggable domain profiles & deterministic router
 │   ├── analyzer.py                 # Multi-domain distiller with manual override precedence
 │   ├── stats.py                    # Wilson CI, two-proportion z-test, h/g-index, Shannon H', Cohen's κ
@@ -116,7 +125,7 @@ paperlens/
 │   ├── benchmark.py                # Manuscript-vs-venue empirical benchmarker & desk checks
 │   ├── exports.py                  # BibTeX, RIS & PRISMA Evidence Synthesis Matrix exporter
 │   ├── evaluate.py                 # Gold-standard validation & disagreement audit harness
-│   ├── dashboard.py                # Zero-CDN standalone HTML research observatory builder
+│   ├── dashboard.py                # Bilingual (en/zh) zero-CDN standalone HTML observatory builder
 │   ├── maintenance.py              # `doctor`, CSV/JSON exporter & sanitized sample builder
 │   └── cli.py                      # Unified `paperlens` CLI
 └── tests/
@@ -133,7 +142,7 @@ If PaperLens assists your literature synthesis, bibliometric study, or manuscrip
 @software{yuan2027paperlens,
   author = {Yuan},
   title = {{PaperLens}: Zero-Dependency Multi-Domain Academic Paper Analyzer and Empirical Venue Benchmarker},
-  version = {0.3.0},
+  version = {0.3.1},
   year = {2027},
   url = {https://github.com/YuanYuan613/paperlens}
 }
