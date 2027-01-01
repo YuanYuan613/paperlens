@@ -1,0 +1,44 @@
+name: Bug Report
+description: Report a bug, crash, or unexpected CLI/extraction result in PaperLens
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve PaperLens! Please fill in the details below so we can reproduce the issue quickly.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Command / Steps
+      description: Exact `paperlens ...` command and flags (please sanitize any private file paths).
+      render: bash
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error Traceback / Output
+      description: Paste the terminal output or traceback here.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: PaperLens Version
+      placeholder: "e.g., 0.5.0"
+    validations:
+      required: true
+  - type: input
+    id: python_os
+    attributes:
+      label: Python Version & Operating System
+      placeholder: "e.g., Python 3.12.4 on Windows 11 / macOS 15 / Ubuntu 24.04"
+    validations:
+      required: true

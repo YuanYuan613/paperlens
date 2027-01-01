@@ -23,7 +23,7 @@ from .schema import (
 )
 from .sections import ParsedPaper, find_snippet, parse_document
 
-ANALYZER_VERSION = "0.4.0"
+ANALYZER_VERSION = "0.5.0"
 
 STRONG_CLAIM_RE = re.compile(
     r"\b(proves?|guarantees?|eliminates?|solves? (?:the|all)|optimal solution|universally|always outperforms|first to solve|definitive proof)\b",
@@ -510,10 +510,11 @@ def run_batch_analysis(
     domain_filter: str | None = None,
     limit: int | None = None,
     rebuild_fts: bool = True,
+    fts_tokenizer: str | None = None,
 ) -> dict[str, Any]:
     """Run multi-domain analysis across the DB and store results in `paper_analyses`."""
     t0 = time.perf_counter()
-    ensure_schema(conn, with_fts=rebuild_fts)
+    ensure_schema(conn, with_fts=rebuild_fts, fts_tokenizer=fts_tokenizer)
     data_root = infer_data_root(db_path)
 
     sql = "SELECT * FROM papers"
@@ -632,7 +633,7 @@ def run_batch_analysis(
         )
 
     if rebuild_fts:
-        rebuild_fts_index(conn)
+        rebuild_fts_index(conn, fts_tokenizer=fts_tokenizer)
 
     elapsed = round(time.perf_counter() - t0, 2)
     run_id = f"run_{now_iso().replace(':', '').replace('-', '')}"
@@ -661,8 +662,9 @@ def run_batch_analysis(
     }
 
 
-def rebuild_fts_index(conn: sqlite3.Connection) -> int:
+def rebuild_fts_index(conn: sqlite3.Connection, *, fts_tokenizer: str | None = None) -> int:
     """Rebuild the SQLite FTS5 index joining papers + paper_analyses + legacy distillations."""
+    ensure_schema(conn, with_fts=True, fts_tokenizer=fts_tokenizer)
     conn.execute("DELETE FROM papers_fts")
     has_legacy = has_table(conn, "distillations")
     has_v2 = has_table(conn, "paper_analyses")

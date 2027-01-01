@@ -1,6 +1,6 @@
 # PaperLens Automated vs. Gold-Standard Evaluation Report
 
-- **Evaluated at**: `2027-01-01T13:37:04Z`
+- **Evaluated at**: `2027-01-01T14:05:27Z`
 - **Gold records matched**: **25 / 25**
 
 ## Summary Metrics

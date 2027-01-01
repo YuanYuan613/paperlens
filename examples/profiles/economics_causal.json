@@ -1,0 +1,158 @@
+{
+  "profiles": [
+    {
+      "profile_id": "economics_causal",
+      "display_name": "Economics, Econometrics & Causal Inference",
+      "description": "Quasi-experimental and experimental empirical economics (DID, IV, RDD, Synthetic Control, Field RCTs) and structural econometric modeling.",
+      "domain_tags": [
+        "economics",
+        "econometrics",
+        "causal_inference",
+        "finance",
+        "public_policy"
+      ],
+      "journal_group_hints": [
+        "american economic review",
+        "econometrica",
+        "quarterly journal of economics",
+        "journal of political economy",
+        "review of economic studies",
+        "journal of econometrics",
+        "economics",
+        "finance"
+      ],
+      "keyword_hints": [
+        "difference-in-differences",
+        "instrumental variable",
+        "regression discontinuity",
+        "synthetic control",
+        "causal effect",
+        "endogeneity",
+        "parallel trends",
+        "placebo test",
+        "panel data",
+        "fixed effects",
+        "natural experiment"
+      ],
+      "method_rules": [
+        {
+          "label": "Difference-in-Differences / Event Study",
+          "pattern": "\\b(difference[- ]in[- ]differences|diff[- ]in[- ]diff|staggered (?:adoption|did)|event study|callaway and sant'anna|sun and abraham|two[- ]way fixed effects|twfe)\\b",
+          "weight": 1.9,
+          "scope": "method"
+        },
+        {
+          "label": "Instrumental Variables (IV / 2SLS / Shift-Share)",
+          "pattern": "\\b(instrumental variable|two[- ]stage least squares|2sls|bartik|shift[- ]share|local average treatment effect|late|exclusion restriction|first[- ]stage f[- ]statistic)\\b",
+          "weight": 1.8,
+          "scope": "method"
+        },
+        {
+          "label": "Regression Discontinuity Design (RDD)",
+          "pattern": "\\b(regression discontinuity|sharp rdd|fuzzy rdd|running variable|bandwidth selection|mccrary|kink design|rkd)\\b",
+          "weight": 1.8,
+          "scope": "method"
+        },
+        {
+          "label": "Synthetic Control / Matching / Causal ML",
+          "pattern": "\\b(synthetic control|synthetic difference[- ]in[- ]differences|double machine learning|causal forest|propensity score|inverse probability weighting)\\b",
+          "weight": 1.6,
+          "scope": "method"
+        },
+        {
+          "label": "Field / Lab Randomized Experiment (RCT)",
+          "pattern": "\\b(field experiment|randomi[sz]ed controlled trial|randomi[sz]ed evaluation|lab[- ]in[- ]the[- ]field|treatment arm|control group)\\b",
+          "weight": 1.8,
+          "scope": "method"
+        },
+        {
+          "label": "Structural Econometric / DSGE / Equilibrium Model",
+          "pattern": "\\b(structural model|general equilibrium|dsge|dynamic discrete choice|blp|counterfactual simulation|gmm|maximum likelihood)\\b",
+          "weight": 1.5,
+          "scope": "method"
+        }
+      ],
+      "validation_ladder": [
+        {
+          "tier": 4,
+          "label": "L4: Large-Scale Field RCT or Multi-Strategy Quasi-Experiment with Administrative Data",
+          "pattern": "\\b(field experiment.{0,60}randomi[sz]ed|administrative (?:data|records|tax data|census).{0,60}(?:difference[- ]in[- ]differences|regression discontinuity|instrumental variable)|pre[- ]analysis plan|aea rct registry)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 3,
+          "label": "L3: Quasi-Experimental Identification with Formal Falsification / Placebo Tests",
+          "pattern": "\\b(parallel trends?|placebo test|falsification test|mccrary.{0,30}density|first[- ]stage f[- ]stat|overidentification test|staggered difference[- ]in[- ]differences|natural experiment)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 2,
+          "label": "L2: Panel Fixed-Effects / Structural Estimation / Observational Matching",
+          "pattern": "\\b(panel data|fixed effects|propensity score matching|structural estimation|generalized method of moments|gmm|survey dataset)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 1,
+          "label": "L1: Calibrated Theoretical Model / Monte Carlo Simulation",
+          "pattern": "\\b(calibrated model|monte carlo simulation|numerical example|stylized model|comparative statics)\\b",
+          "scope": "method"
+        }
+      ],
+      "outcome_rules": [
+        {
+          "label": "Causal Treatment Effect / Elasticity",
+          "pattern": "\\b(average treatment effect|ate|att|late|elasticity|causal effect|percentage point|welfare gain|deadweight loss)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        },
+        {
+          "label": "Labor / Income / Productivity / Firm Outcome",
+          "pattern": "\\b(wages?|employment|earnings|total factor productivity|tfp|firm entry|gdp|inflation|stock returns?|patent)\\b",
+          "weight": 1.2,
+          "scope": "body"
+        }
+      ],
+      "theory_rules": [
+        {
+          "label": "Potential Outcomes / Rubin Causal Model / DAG",
+          "pattern": "\\b(potential outcomes|rubin causal|directed acyclic graph|selection on observables|selection on unobservables|complier|monotonicity)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        },
+        {
+          "label": "Game Theory / Contract / Information Economics",
+          "pattern": "\\b(nash equilibrium|moral hazard|adverse selection|mechanism design|principal[- ]agent|asymmetric information|behavioral economics)\\b",
+          "weight": 1.3,
+          "scope": "body"
+        }
+      ],
+      "design_rules": [
+        {
+          "label": "Endogeneity & Identification Strategy",
+          "pattern": "\\b(identification strategy|exogenous shock|policy reform|exclusion restriction|clustered standard errors?|wild cluster bootstrap|pre[- ]analysis plan)\\b",
+          "weight": 1.5,
+          "scope": "method"
+        }
+      ],
+      "rigor_rules": [
+        {
+          "label": "Parallel Trends / Placebo / Oster Bounds / Robustness",
+          "pattern": "\\b(parallel trends?|pre[- ]trend|placebo test|falsification|oster (?:2019|bounds?)|honestdid|bandwidth sensitivity|donut (?:rdd|hole)|heterogeneous treatment effects?|robustness checks?)\\b",
+          "weight": 1.6,
+          "scope": "body"
+        }
+      ],
+      "limitation_rules": [
+        {
+          "label": "external_validity_or_sutva_violation",
+          "pattern": "\\b(sutva|spillover effects?|general equilibrium effects?|external validity|local average treatment effect|weak instrument|violation of parallel trends)\\b",
+          "weight": 1.0,
+          "scope": "limitations"
+        }
+      ],
+      "default_method": "Empirical / Theoretical Economics Study",
+      "default_outcome": "Economic / Policy Outcome",
+      "default_validation_label": "L0: Pure Theory / Policy Commentary / Review"
+    }
+  ]
+}

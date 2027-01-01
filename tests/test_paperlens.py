@@ -411,6 +411,218 @@ class PaperLensTestSuite(unittest.TestCase):
             finally:
                 conn.close()
 
+    def test_v05_trigram_cjk_search_and_short_fallback(self):
+        """Verify zero-dependency SQLite FTS5 trigram tokenizer for CJK + 1-2 char LIKE fallback."""
+        import sqlite3
+        from paperlens.schema import get_fts_tokenizer
+
+        if sqlite3.sqlite_version_info < (3, 34, 0):
+            self.skipTest("SQLite < 3.34.0 does not ship trigram tokenizer")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "cjk.sqlite"
+            conn = connect(db_path)
+            try:
+                ensure_schema(conn, with_fts=True, fts_tokenizer="trigram")
+                self.assertEqual(get_fts_tokenizer(conn), "trigram")
+                conn.execute(
+                    """INSERT INTO papers (paper_id, title, authors, year, journal, journal_group, domain_tag, abstract, fulltext_source)
+                       VALUES (?,?,?,?,?,?,?,?,?)""",
+                    (
+                        "cn:001",
+                        "大型综合医院火灾疏散多智能体仿真与轮椅护送调度研究",
+                        "张三; 李四",
+                        2025,
+                        "中国安全科学学报",
+                        "中文安全期刊",
+                        "evacuation_safety",
+                        "本文针对高层住院楼提出基于元胞自动机和混合整数规划的协同疏散模型，并在真实演练中验证。",
+                        "none",
+                    ),
+                )
+                conn.commit()
+                run_batch_analysis(conn, db_path, rebuild_fts=True, fts_tokenizer="trigram")
+
+                # 3+ char CJK substring search via FTS5 trigram
+                hits_long = search_papers(conn, "医院火灾疏散", limit=5)
+                self.assertEqual(len(hits_long), 1)
+                self.assertEqual(hits_long[0].paper_id, "cn:001")
+
+                # 1-2 char CJK short query automatic LIKE fallback
+                hits_short = search_papers(conn, "轮椅", limit=5)
+                self.assertEqual(len(hits_short), 1)
+                self.assertEqual(hits_short[0].paper_id, "cn:001")
+
+                # CLI rebuild-fts switching back to porter and then trigram
+                self.assertEqual(cli_main(["rebuild-fts", "--db", str(db_path), "--fts-tokenizer", "porter"]), 0)
+                self.assertEqual(get_fts_tokenizer(conn), "porter unicode61")
+                self.assertEqual(cli_main(["rebuild-fts", "--db", str(db_path), "--fts-tokenizer", "trigram"]), 0)
+                self.assertEqual(get_fts_tokenizer(conn), "trigram")
+            finally:
+                conn.close()
+
+    def test_v05_team_dimensions_csv_roundtrip(self):
+        """Verify UTF-8 BOM CSV export/import workflow for team multi-dimension scoring (manual > auto)."""
+        import csv
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            db_path = tmp_dir / "team.sqlite"
+            _seed_test_db(db_path)
+            conn = connect(db_path)
+            try:
+                run_batch_analysis(conn, db_path, rebuild_fts=False)
+                out_csv = tmp_dir / "review_sheet.csv"
+                self.assertEqual(
+                    cli_main([
+                        "export-dimensions-template",
+                        "--db", str(db_path),
+                        "--framework", "paperlens_6d",
+                        "-o", str(out_csv),
+                    ]),
+                    0,
+                )
+                self.assertTrue(out_csv.is_file())
+                # Verify UTF-8 BOM so Excel opens cleanly
+                raw_bytes = out_csv.read_bytes()
+                self.assertTrue(raw_bytes.startswith(b"\xef\xbb\xbf"))
+
+                # Edit one row as a human reviewer and import back
+                with out_csv.open("r", encoding="utf-8-sig", newline="") as f:
+                    rows = list(csv.DictReader(f))
+                self.assertEqual(len(rows), 24)  # 4 papers * 6 dims
+                for r in rows:
+                    if r["paper_id"] == "doi:10.1016/j.ssci.2025.00001" and r["dim_key"] == "empirical_validation":
+                        r["score"] = "4.75"
+                        r["rationale"] = "Verified against fulltext"
+                        r["reviewer"] = "Alice"
+                edited_csv = tmp_dir / "reviewed.csv"
+                with edited_csv.open("w", encoding="utf-8-sig", newline="") as f:
+                    w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+                    w.writeheader()
+                    w.writerows(rows)
+
+                self.assertEqual(
+                    cli_main([
+                        "import-dimensions",
+                        "--db", str(db_path),
+                        "--file", str(edited_csv),
+                        "--framework", "paperlens_6d",
+                    ]),
+                    0,
+                )
+
+                # Re-run automated analysis and verify manual CSV score is preserved
+                run_batch_analysis(conn, db_path, rebuild_fts=False)
+                row = conn.execute(
+                    """SELECT score, rationale, source_layer FROM paper_dimensions
+                       WHERE paper_id = ? AND framework_id = 'paperlens_6d' AND dim_key = 'empirical_validation'""",
+                    ("doi:10.1016/j.ssci.2025.00001",),
+                ).fetchone()
+                self.assertEqual(row["score"], 4.75)
+                self.assertEqual(row["source_layer"], "manual")
+                self.assertIn("[Alice]", row["rationale"])
+            finally:
+                conn.close()
+
+    def test_v05_pdf_dir_ingest_mocked_and_missing_pypdf(self):
+        """Verify local PDF folder ingestion with mocked pypdf + graceful error when pypdf is absent."""
+        import sys
+        import types
+        from unittest import mock
+        from paperlens.ingest import ingest_pdf_dir
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            pdf_dir = tmp_dir / "pdfs"
+            pdf_dir.mkdir()
+            (pdf_dir / "sample_evac_2025.pdf").write_bytes(b"%PDF-1.4 mock")
+            db_path = tmp_dir / "pdf_test.sqlite"
+
+            # 1. Missing pypdf raises helpful RuntimeError
+            conn = connect(db_path)
+            try:
+                with mock.patch.dict(sys.modules, {"pypdf": None}):
+                    with self.assertRaises(RuntimeError) as ctx:
+                        ingest_pdf_dir(conn, db_path, pdf_dir)
+                self.assertIn("paperlens[pdf]", str(ctx.exception))
+
+                # 2. Mocked pypdf extracts fulltext, DOI, caches text & deduplicates on re-run
+                class _FakePage:
+                    def extract_text(self):
+                        return (
+                            "Hospital Evacuation Simulation Under Staff Constraints\n"
+                            "DOI: 10.1016/j.ssci.2025.99999\n\n"
+                            "Abstract\n"
+                            "We present an agent-based evacuation simulation calibrated with hospital drill data "
+                            "and Monte Carlo sensitivity analysis.\n\n"
+                            "1. Introduction\nBackground text here.\n\n"
+                            "2. Methods\nAgent-based cellular automata with sensitivity analysis.\n"
+                        )
+
+                class _FakePdfReader:
+                    def __init__(self, path):
+                        self.pages = [_FakePage()]
+                        self.metadata = {"/Title": "Hospital Evacuation Simulation Under Staff Constraints", "/Author": "Jane Doe"}
+
+                fake_pypdf = types.ModuleType("pypdf")
+                fake_pypdf.PdfReader = _FakePdfReader  # type: ignore[attr-defined]
+                with mock.patch.dict(sys.modules, {"pypdf": fake_pypdf}):
+                    res1 = ingest_pdf_dir(conn, db_path, pdf_dir, domain_tag="evacuation_safety")
+                    self.assertEqual(res1["total_pdfs"], 1)
+                    self.assertEqual(res1["inserted"], 1)
+                    self.assertEqual(res1["errors"], [])
+
+                    res2 = ingest_pdf_dir(conn, db_path, pdf_dir, domain_tag="evacuation_safety")
+                    self.assertEqual(res2["inserted"], 0)
+                    self.assertEqual(res2["skipped_duplicates"], 1)
+
+                row = conn.execute("SELECT paper_id, doi, fulltext_source, fulltext_path, fulltext_chars FROM papers").fetchone()
+                self.assertEqual(row["paper_id"], "doi:10.1016/j.ssci.2025.99999")
+                self.assertEqual(row["fulltext_source"], "local_pdf")
+                self.assertGreater(row["fulltext_chars"], 100)
+                self.assertTrue((tmp_dir / row["fulltext_path"]).is_file())
+            finally:
+                conn.close()
+
+    def test_v05_community_profile_templates_valid(self):
+        """Ensure all 3 community JSON templates in examples/profiles/ load, compile, and route cleanly."""
+        from paperlens.profiles import load_profile_overrides, route_profile
+
+        repo_root = Path(__file__).resolve().parents[1]
+        profiles_dir = repo_root / "examples" / "profiles"
+        expected = {
+            "biomedicine_clinical.json": (
+                "biomedicine_clinical",
+                "Double-blind placebo-controlled Phase III clinical trial of novel biomarker therapy",
+                "Randomized controlled trial in patients reporting hazard ratio and intention-to-treat analysis on ClinicalTrials.gov.",
+            ),
+            "economics_causal.json": (
+                "economics_causal",
+                "Staggered Difference-in-Differences Evidence on Minimum Wage Policy",
+                "We exploit a natural experiment using instrumental variable and regression discontinuity designs with parallel trends and placebo test.",
+            ),
+            "materials_chemistry.json": (
+                "materials_chemistry",
+                "Operando X-ray Diffraction and DFT Study of Perovskite Electrocatalyst",
+                "Density functional theory and in-situ TEM characterization demonstrate high cycling stability and low overpotential.",
+            ),
+        }
+        for fname, (pid, title, abstract) in expected.items():
+            cfg_path = profiles_dir / fname
+            self.assertTrue(cfg_path.is_file(), f"Missing profile template: {cfg_path}")
+            loaded = load_profile_overrides(cfg_path)
+            self.assertIn(pid, loaded)
+            # Ensure all built-in 5 profiles remain intact
+            for builtin_id in ("safety_evacuation", "ai_cs_systems", "math_stat_numerical", "philosophy_ethics", "interdisciplinary_science"):
+                self.assertIn(builtin_id, loaded)
+            prof = loaded[pid]
+            # Compile every regex rule
+            for r in prof.method_rules + prof.outcome_rules + prof.theory_rules + prof.design_rules + prof.rigor_rules + prof.limitation_rules:
+                r.compiled()
+            routed = route_profile(None, None, None, title, abstract, profiles=loaded)
+            self.assertEqual(routed.profile_id, pid)
+
 
 if __name__ == "__main__":
     unittest.main()

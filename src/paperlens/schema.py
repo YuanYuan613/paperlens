@@ -148,7 +148,40 @@ CREATE TABLE IF NOT EXISTS analysis_runs (
 );
 """
 
-FTS_SCHEMA_SQL = """
+FTS_TOKENIZER_MAP = {
+    "porter": "porter unicode61",
+    "porter unicode61": "porter unicode61",
+    "trigram": "trigram",
+}
+
+
+def resolve_fts_tokenizer(tokenizer: str | None) -> str:
+    """Resolve user-facing tokenizer alias ('porter' | 'trigram') and validate SQLite support."""
+    key = (tokenizer or "porter").strip().lower()
+    if key not in FTS_TOKENIZER_MAP:
+        raise ValueError(f"Unsupported FTS5 tokenizer '{tokenizer}'. Choose 'porter' or 'trigram'.")
+    resolved = FTS_TOKENIZER_MAP[key]
+    if resolved == "trigram" and sqlite3.sqlite_version_info < (3, 34, 0):
+        raise RuntimeError(
+            f"SQLite >= 3.34.0 is required for the 'trigram' FTS5 tokenizer (current: {sqlite3.sqlite_version}). "
+            "Use '--fts-tokenizer porter' or upgrade Python/SQLite."
+        )
+    return resolved
+
+
+def get_fts_tokenizer(conn: sqlite3.Connection) -> str:
+    """Inspect sqlite_master to determine the active tokenizer of `papers_fts`."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'papers_fts'"
+    ).fetchone()
+    if not row or not row["sql"]:
+        return "porter unicode61"
+    m = re.search(r"tokenize\s*=\s*'([^']+)'", row["sql"], re.I)
+    return m.group(1).strip().lower() if m else "porter unicode61"
+
+
+def _fts_schema_sql(tokenizer: str) -> str:
+    return f"""
 CREATE VIRTUAL TABLE IF NOT EXISTS papers_fts USING fts5(
     paper_id UNINDEXED,
     title,
@@ -159,9 +192,12 @@ CREATE VIRTUAL TABLE IF NOT EXISTS papers_fts USING fts5(
     subtopic_tag,
     method_tags,
     core_contribution,
-    tokenize='porter unicode61'
+    tokenize='{tokenizer}'
 );
 """
+
+
+FTS_SCHEMA_SQL = _fts_schema_sql("porter unicode61")
 
 
 def now_iso() -> str:
@@ -213,11 +249,22 @@ def connect(db_path: str | Path, *, readonly: bool = False) -> sqlite3.Connectio
     return conn
 
 
-def ensure_schema(conn: sqlite3.Connection, *, with_fts: bool = True) -> None:
+def ensure_schema(
+    conn: sqlite3.Connection,
+    *,
+    with_fts: bool = True,
+    fts_tokenizer: str | None = None,
+) -> None:
     conn.executescript(BASE_SCHEMA_SQL)
     conn.executescript(EXTENSION_SCHEMA_SQL)
     if with_fts:
-        conn.executescript(FTS_SCHEMA_SQL)
+        if fts_tokenizer is not None:
+            resolved = resolve_fts_tokenizer(fts_tokenizer)
+            if has_table(conn, "papers_fts") and get_fts_tokenizer(conn) != resolved:
+                conn.execute("DROP TABLE IF EXISTS papers_fts")
+            conn.executescript(_fts_schema_sql(resolved))
+        else:
+            conn.executescript(FTS_SCHEMA_SQL)
     conn.commit()
 
 

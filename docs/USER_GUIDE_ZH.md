@@ -1,12 +1,19 @@
-# PaperLens 中文完整使用指南（v0.4.0）
+# PaperLens 中文完整使用指南（v0.5.0）
 
-这份指南面向科研人员、研究生与高校竞赛团队，完整演示如何用 **PaperLens** 从零构建本地论文库、运行多学科方法学分析、生成**全中文离线交互式可视化看板**、导出 BibTeX / PRISMA 证据矩阵，并用真实已发表顶刊基线对自己的论文手稿做客观体检。
+这份指南面向科研人员、研究生与高校竞赛团队，完整演示如何用 **PaperLens** 从本地 PDF 文件夹或公开学术 API 构建本地论文库、开启零依赖中文 `trigram` 检索、运行多学科方法学分析与团队多维评分协作、生成**全中文离线交互式可视化看板**、导出 BibTeX / PRISMA 证据矩阵，并用真实已发表顶刊基线对自己的论文手稿做客观体检。
 
-> **全程零外部依赖**：只需安装 Python 3.10+，无需配置 PyTorch、Pandas、GPU 或付费大模型 API。
+> **核心全程零外部依赖**：只需安装 Python 3.10+，无需配置 PyTorch、Pandas、GPU 或付费大模型 API；仅在需要解析本地 PDF 时按需安装可选组件 `pypdf>=4.0`。
 
 ---
 
 ## 一、安装与环境检查
+
+```bash
+pip install paperlens          # 零依赖核心版
+pip install "paperlens[pdf]"   # 可选：增加本地 PDF 文件夹批量导入
+```
+
+如需从源码安装并体验自带的 150 篇多学科演示库：
 
 ```bash
 git clone https://github.com/YuanYuan613/paperlens.git
@@ -97,7 +104,29 @@ paperlens ingest --db my_papers.sqlite \
   --analyze
 ```
 
-> 重复运行 `ingest` 会自动按 `DOI` 和规范化标题去重，不会产生脏数据。
+### 方式 3：直接批量导入本地 PDF 文件夹（需 `pip install "paperlens[pdf]"`）
+
+```bash
+# 扫描本地 PDF 文件夹（--recursive 递归子目录，--crossref-enrich 按 DOI 自动补全作者/期刊/年份/被引数）
+paperlens ingest --db my_papers.sqlite \
+  --pdf-dir ./my_pdfs/ \
+  --recursive \
+  --crossref-enrich \
+  --analyze
+```
+
+### 方式 4：中文 / 多语言文献库启用零依赖 `trigram` 检索
+
+```bash
+# 建库或分析时指定 --fts-tokenizer trigram（SQLite 3.34+ 原生零依赖支持中文子串检索）
+paperlens ingest --db cn_papers.sqlite --file cn_refs.ris --fts-tokenizer trigram --analyze
+
+# 已有旧库也可随时一键重建索引，无需重跑分析
+paperlens rebuild-fts --db cn_papers.sqlite --fts-tokenizer trigram
+paperlens search --db cn_papers.sqlite "医院疏散" --limit 10
+```
+
+> 重复运行 `ingest` 会自动按 `DOI` 和规范化标题/哈希去重，不会产生脏数据。
 
 ---
 
@@ -138,7 +167,19 @@ paperlens explain --db my_papers.sqlite "doi:10.1016/j.ssci.2019.01.008"
 paperlens analyze --db my_papers.sqlite --explain "doi:10.1016/j.ssci.2019.01.008"
 ```
 
-如果你希望为论文写入人工核定的多维评审分（如 6 维或自定义 12 维框架，并同步体现在看板雷达图中）：
+如果你希望在课题组或竞赛团队中用 Excel / 飞书表格 / Notion 协作完成批量人工多维打分，可使用导入/导出工作流：
+
+```bash
+# 1. 导出 UTF-8 BOM 评分表（加 --blank 可导出空白盲审模板）
+paperlens export-dimensions-template --db my_papers.sqlite \
+  --framework paperlens_6d -o outputs/to_review.csv
+
+# 2. 团队填写 score / rationale / reviewer 后批量写回（自动标记 source_layer='manual'，永久覆盖自动分）
+paperlens import-dimensions --db my_papers.sqlite \
+  --file outputs/to_review.csv --framework paperlens_6d
+```
+
+如果你只想对单篇论文写入人工核定的多维评审分（如 6 维或自定义 12 维框架，并同步体现在看板雷达图中）：
 
 ```bash
 paperlens score-dimension --db my_papers.sqlite \
@@ -207,8 +248,8 @@ paperlens evaluate --db my_papers.sqlite --gold my_gold.jsonl -o outputs/gold_ev
 2. **如何安全分享自己的数据库给合作者或开源社区？**  
    永远不要直接共享含付费全文的数据库，用 `paperlens make-sample --source-db my_papers.sqlite --target-db share_sample.sqlite --per-profile 30` 一键生成脱敏公开题录样本库。
 3. **支持中文全文检索吗？**  
-   SQLite FTS5 内置的 `porter unicode61` 分词器面向英文及空格分词语言，不对连续中文自动分词。如果你的本地库包含中文文献，建议保留英文标题/摘要用于 BM25 检索，或在后续扩展 trigram/中文分词方案。
-4. **如何接入自己课题组/实验室的自定义分类提示词，而不改动源码？**  
-   可以新建一个 JSON 文件（如 `my_profiles.json`），使用 `extend` 或 `profiles` 字段扩展任意学科路由词，然后运行 `paperlens analyze --db my_papers.sqlite --profiles-config my_profiles.json`。
+   **支持！** 在 `ingest`、`analyze` 或 `rebuild-fts` 时加上 `--fts-tokenizer trigram`，PaperLens 会启用 SQLite 3.34+ 原生 `trigram` 分词器（**零第三方依赖**），直接搜索任意 3 字及以上中文连续子串，且对 1–2 字短词自动回退 `LIKE` 匹配。
+4. **如何接入生物医学、经济学、材料化学或自己课题组的学科规则，而不改动源码？**  
+   直接引用 `examples/profiles/` 下预置的 3 个跨学科 JSON 模板（`biomedicine_clinical.json`、`economics_causal.json`、`materials_chemistry.json`），或按 [`docs/CONTRIBUTING_PROFILES.md`](./CONTRIBUTING_PROFILES.md) 编写自定义 JSON 后运行 `paperlens analyze --db my_papers.sqlite --profiles-config my_profiles.json`。
 5. **如何了解每个统计公式的精确定义？**  
    请参阅 [`docs/METHODOLOGY.md`](./METHODOLOGY.md)（含 Wilson 95% 置信区间、双比例 $z$ 检验与小样本预警、h/g 指数、原始香农熵 $H'$ 与 Pielou 均匀度 $J'$、线性/二次加权 $\kappa_w$ 完整公式）。

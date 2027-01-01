@@ -265,3 +265,158 @@ def build_sanitized_sample_db(
         "size_kb": round(dst_path.stat().st_size / 1024, 1),
         "profiles": stats["profiles"],
     }
+
+
+DIMENSION_CSV_FIELDS = ["paper_id", "dim_key", "dim_label", "score", "max_score", "rationale", "reviewer"]
+
+DEFAULT_6D_TEMPLATE = [
+    ("empirical_validation", "Empirical Validation", 5.0),
+    ("open_reproducibility", "Open Science & Code", 5.0),
+    ("methodological_rigor", "Sensitivity & Rigor", 5.0),
+    ("theoretical_anchoring", "Theoretical Anchoring", 5.0),
+    ("causal_study_design", "Study / Causal Design", 5.0),
+    ("transparency_calibration", "Transparency & Calibration", 5.0),
+]
+
+
+def export_dimensions_template(
+    conn: sqlite3.Connection,
+    out_path: str | Path,
+    *,
+    framework_id: str = "paperlens_6d",
+    profile: str | None = None,
+    limit: int | None = None,
+    blank: bool = False,
+) -> dict[str, Any]:
+    """Export a UTF-8 BOM CSV spreadsheet of multi-dimension scores for Excel/Notion/Feishu team review."""
+    ensure_schema(conn, with_fts=False)
+    params: list[Any] = []
+    where: list[str] = []
+    use_v2 = has_table(conn, "paper_analyses") and conn.execute("SELECT COUNT(*) FROM paper_analyses").fetchone()[0] > 0
+
+    if profile and use_v2:
+        sql = """
+            SELECT p.paper_id, p.title, p.year, p.journal
+            FROM papers p
+            JOIN paper_analyses pa ON p.paper_id = pa.paper_id
+            WHERE pa.profile_id = ?
+            ORDER BY p.cited_by_count DESC, p.year DESC
+        """
+        params.append(profile)
+    else:
+        sql = "SELECT paper_id, title, year, journal FROM papers ORDER BY cited_by_count DESC, year DESC"
+    if limit:
+        sql += f" LIMIT {int(limit)}"
+    papers = conn.execute(sql, params).fetchall()
+
+    existing_map: dict[str, list[sqlite3.Row]] = {}
+    if has_table(conn, "paper_dimensions"):
+        for r in conn.execute(
+            "SELECT paper_id, dim_key, dim_label, score, max_score, rationale FROM paper_dimensions WHERE framework_id = ? ORDER BY dim_key",
+            (framework_id,),
+        ):
+            existing_map.setdefault(r["paper_id"], []).append(r)
+
+    rows_out: list[dict[str, Any]] = []
+    for p in papers:
+        pid = p["paper_id"]
+        existing = existing_map.get(pid) or []
+        if existing:
+            for dr in existing:
+                rows_out.append(
+                    {
+                        "paper_id": pid,
+                        "dim_key": dr["dim_key"],
+                        "dim_label": dr["dim_label"] or dr["dim_key"],
+                        "score": "" if blank else dr["score"],
+                        "max_score": dr["max_score"],
+                        "rationale": "" if blank else (dr["rationale"] or ""),
+                        "reviewer": "",
+                    }
+                )
+        else:
+            for dk, dl, mx in DEFAULT_6D_TEMPLATE:
+                rows_out.append(
+                    {
+                        "paper_id": pid,
+                        "dim_key": dk,
+                        "dim_label": dl,
+                        "score": "",
+                        "max_score": mx,
+                        "rationale": "",
+                        "reviewer": "",
+                    }
+                )
+
+    target = Path(out_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=DIMENSION_CSV_FIELDS)
+        w.writeheader()
+        for r in rows_out:
+            w.writerow(r)
+
+    return {
+        "out_path": str(target.resolve()),
+        "framework_id": framework_id,
+        "papers": len(papers),
+        "rows_written": len(rows_out),
+    }
+
+
+def import_dimensions_csv(
+    conn: sqlite3.Connection,
+    csv_path: str | Path,
+    *,
+    framework_id: str = "paperlens_6d",
+) -> dict[str, Any]:
+    """Batch-import human-reviewed multi-dimension scores from CSV (always sets source_layer='manual')."""
+    ensure_schema(conn, with_fts=False)
+    src = Path(csv_path).resolve()
+    if not src.is_file():
+        raise FileNotFoundError(f"Dimensions CSV not found: {src}")
+
+    valid_ids = {r[0] for r in conn.execute("SELECT paper_id FROM papers").fetchall()}
+    to_upsert: list[tuple[Any, ...]] = []
+    skipped_blank = 0
+    skipped_unknown = 0
+    ts = now_iso()
+
+    with src.open("r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            pid = (row.get("paper_id") or "").strip()
+            dim_key = (row.get("dim_key") or "").strip()
+            raw_score = (row.get("score") or "").strip()
+            if not pid or not dim_key or raw_score == "":
+                skipped_blank += 1
+                continue
+            if pid not in valid_ids:
+                skipped_unknown += 1
+                continue
+            score = float(raw_score)
+            raw_max = (row.get("max_score") or "").strip()
+            max_score = float(raw_max) if raw_max else 5.0
+            dim_label = (row.get("dim_label") or dim_key).strip()
+            rationale = (row.get("rationale") or "").strip()
+            reviewer = (row.get("reviewer") or "").strip()
+            if reviewer:
+                rationale = f"[{reviewer}] {rationale}".strip()
+            to_upsert.append((pid, framework_id, dim_key, dim_label, score, max_score, rationale, "manual", ts))
+
+    if to_upsert:
+        conn.executemany(
+            """INSERT OR REPLACE INTO paper_dimensions
+               (paper_id, framework_id, dim_key, dim_label, score, max_score, rationale, source_layer, updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            to_upsert,
+        )
+        conn.commit()
+
+    return {
+        "source_csv": str(src),
+        "framework_id": framework_id,
+        "imported_rows": len(to_upsert),
+        "skipped_blank": skipped_blank,
+        "skipped_unknown_paper_id": skipped_unknown,
+    }

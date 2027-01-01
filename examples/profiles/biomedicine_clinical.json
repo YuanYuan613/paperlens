@@ -1,0 +1,182 @@
+{
+  "profiles": [
+    {
+      "profile_id": "biomedicine_clinical",
+      "display_name": "Biomedicine & Clinical Trials",
+      "description": "Randomized controlled trials (RCTs), cohort/case-control epidemiology, translational/preclinical studies, and clinical meta-analyses.",
+      "domain_tags": [
+        "biomedicine",
+        "clinical_trial",
+        "epidemiology",
+        "public_health",
+        "medicine"
+      ],
+      "journal_group_hints": [
+        "lancet",
+        "nejm",
+        "new england journal of medicine",
+        "jama",
+        "bmj",
+        "nature medicine",
+        "clinical",
+        "epidemiology"
+      ],
+      "keyword_hints": [
+        "randomized controlled trial",
+        "clinical trial",
+        "placebo",
+        "cohort study",
+        "case-control",
+        "hazard ratio",
+        "odds ratio",
+        "patients",
+        "biomarker",
+        "intention-to-treat",
+        "clinicaltrials.gov"
+      ],
+      "method_rules": [
+        {
+          "label": "Systematic Review / Clinical Meta-analysis",
+          "pattern": "\\b(systematic review|meta[- ]analysis|network meta[- ]analysis|prisma|cochrane review|umbrella review)\\b",
+          "weight": 2.4,
+          "scope": "title"
+        },
+        {
+          "label": "Randomized Controlled Trial (RCT)",
+          "pattern": "\\b(randomi[sz]ed controlled trial|double[- ]blind|placebo[- ]controlled|phase (?:i|ii|iii|iv|1|2|3|4) trial|crossover trial|cluster[- ]randomi[sz]ed|intention[- ]to[- ]treat)\\b",
+          "weight": 2.0,
+          "scope": "method"
+        },
+        {
+          "label": "Prospective / Retrospective Cohort Study",
+          "pattern": "\\b(prospective cohort|retrospective cohort|longitudinal cohort|biobank|survival analysis|cox proportional hazards|kaplan[- ]meier|follow[- ]up)\\b",
+          "weight": 1.6,
+          "scope": "method"
+        },
+        {
+          "label": "Case-Control / Cross-Sectional Observational Study",
+          "pattern": "\\b(case[- ]control|cross[- ]sectional|propensity score matching|electronic health records?|ehr|registry study)\\b",
+          "weight": 1.4,
+          "scope": "method"
+        },
+        {
+          "label": "Translational / Preclinical / Omics Study",
+          "pattern": "\\b(in vivo|in vitro|murine|mouse model|single[- ]cell rna|scRNA[- ]seq|gwas|mendelian randomi[sz]ation|proteomics|xenograft)\\b",
+          "weight": 1.4,
+          "scope": "method"
+        },
+        {
+          "label": "Diagnostic / Clinical AI Prognostic Model",
+          "pattern": "\\b(diagnostic accuracy|auroc|roc curve|prognostic model|risk score|nomogram|external validation cohort|clinical decision support)\\b",
+          "weight": 1.3,
+          "scope": "method"
+        }
+      ],
+      "validation_ladder": [
+        {
+          "tier": 4,
+          "label": "L4: Multi-Center Phase III RCT / Registered Prospective Trial or Meta-Analysis",
+          "pattern": "\\b(multi[- ]?cent(?:er|re).{0,40}randomi[sz]ed|phase (?:iii|3) (?:clinical )?trial|double[- ]blind.{0,40}placebo[- ]controlled|network meta[- ]analysis|cochrane.{0,30}meta[- ]analysis|clinicaltrials\\.gov.{0,30}nct\\d+)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 3,
+          "label": "L3: Single-Center RCT, Large Cohort, or Externally Validated Clinical Dataset",
+          "pattern": "\\b(randomi[sz]ed controlled trial|prospective cohort|external validation cohort|multi[- ]?cent(?:er|re) cohort|uk biobank|nhanes|mimic[- ]?(?:iii|iv)|n\\s*=\\s*\\d{3,})\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 2,
+          "label": "L2: Retrospective Case-Control / Cross-Sectional / Animal In-Vivo Model",
+          "pattern": "\\b(retrospective study|case[- ]control|cross[- ]sectional|in vivo|mouse model|rat model|internal cross[- ]validation|electronic health record)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 1,
+          "label": "L1: In-Vitro / Pilot / Case Series / In-Silico Simulation",
+          "pattern": "\\b(in vitro|cell line|pilot study|case report|case series|in silico|molecular docking|feasibility study)\\b",
+          "scope": "method"
+        }
+      ],
+      "outcome_rules": [
+        {
+          "label": "Mortality / Survival / Clinical Endpoint",
+          "pattern": "\\b(overall survival|progression[- ]free survival|all[- ]cause mortality|hazard ratio|hr\\s*=|adverse events?|hospitalization|readmission)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        },
+        {
+          "label": "Treatment Efficacy / Symptom Reduction",
+          "pattern": "\\b(primary endpoint|treatment effect|odds ratio|relative risk|number needed to treat|remission|response rate)\\b",
+          "weight": 1.3,
+          "scope": "body"
+        },
+        {
+          "label": "Diagnostic / Biomarker Discrimination",
+          "pattern": "\\b(sensitivity|specificity|auroc|auc|positive predictive value|biomarker|calibration curve)\\b",
+          "weight": 1.2,
+          "scope": "body"
+        }
+      ],
+      "theory_rules": [
+        {
+          "label": "Evidence-Based Medicine / CONSORT / STROBE",
+          "pattern": "\\b(consort|strobe|prisma|tripod|grade framework|evidence[- ]based medicine|clinical practice guideline)\\b",
+          "weight": 1.3,
+          "scope": "body"
+        },
+        {
+          "label": "Molecular / Pathophysiological Mechanism",
+          "pattern": "\\b(signaling pathway|pathogenesis|immune microenvironment|pharmacokinetics|pharmacodynamics|mechanism of action)\\b",
+          "weight": 1.2,
+          "scope": "body"
+        }
+      ],
+      "design_rules": [
+        {
+          "label": "Registered Protocol / Ethics Approval (IRB)",
+          "pattern": "\\b(clinicaltrials\\.gov|nct\\d{6,}|prospero|institutional review board|irb|ethics committee|informed consent|pre[- ]?registered protocol)\\b",
+          "weight": 1.5,
+          "scope": "method"
+        },
+        {
+          "label": "Blinding / Allocation Concealment / ITT",
+          "pattern": "\\b(double[- ]blind|single[- ]blind|allocation concealment|intention[- ]to[- ]treat|per[- ]protocol|power calculation|sample size calculation)\\b",
+          "weight": 1.4,
+          "scope": "method"
+        }
+      ],
+      "rigor_rules": [
+        {
+          "label": "Subgroup / Sensitivity / Missing-Data Imputation",
+          "pattern": "\\b(sensitivity analysis|subgroup analysis|multiple imputation|inverse probability weighting|bonferroni|false discovery rate|fdr|confounder adjustment)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        },
+        {
+          "label": "Confidence Intervals & Effect Sizes",
+          "pattern": "\\b(95%\\s*(?:ci|confidence interval)|p\\s*<\\s*0\\.0|hazard ratio|odds ratio|interquartile range)\\b",
+          "weight": 1.2,
+          "scope": "results"
+        }
+      ],
+      "limitation_rules": [
+        {
+          "label": "residual_confounding_or_attrition",
+          "pattern": "\\b(residual confounding|loss to follow[- ]up|attrition bias|recall bias|unmeasured confounders?|short follow[- ]up)\\b",
+          "weight": 1.0,
+          "scope": "limitations"
+        },
+        {
+          "label": "single_center_or_population_bias",
+          "pattern": "\\b(single[- ]?cent(?:er|re)|homogeneous population|healthy volunteer bias|underrepresented|ethnic diversity)\\b",
+          "weight": 1.0,
+          "scope": "limitations"
+        }
+      ],
+      "default_method": "Clinical / Biomedical Study",
+      "default_outcome": "Clinical / Health Endpoint",
+      "default_validation_label": "L0: Narrative Review / Commentary / Editorial"
+    }
+  ]
+}

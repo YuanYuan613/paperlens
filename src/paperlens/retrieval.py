@@ -16,7 +16,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
-from .schema import has_table
+from .schema import get_fts_tokenizer, has_table
 
 STOPWORDS = {
     "the", "and", "for", "that", "with", "this", "from", "are", "was", "were", "have", "has",
@@ -147,7 +147,21 @@ def search_papers(
         where.append(f"{code_col} = 1")
 
     if use_fts:
-        fts_expr = sanitize_fts_query(query)
+        active_tok = get_fts_tokenizer(conn)
+        is_trigram = "trigram" in active_tok
+        q_clean = query.strip()
+        if is_trigram:
+            # SQLite FTS5 trigram indexes substrings of length >= 3; shorter terms (1-2 chars)
+            # automatically fall back to LIKE substring matching so short CJK queries still match.
+            raw_terms = [t for t in re.split(r"\s+", q_clean) if t]
+            if not raw_terms or any(len(t) < 3 for t in raw_terms):
+                use_fts = False
+            else:
+                fts_expr = " AND ".join(f'"{t.replace(chr(34), "")}"' for t in raw_terms[:12])
+        else:
+            fts_expr = sanitize_fts_query(query)
+
+    if use_fts:
         sql = f"""
             SELECT p.paper_id, p.year, p.journal, p.journal_group, p.domain_tag,
                    p.title, p.doi, p.cited_by_count, p.fulltext_source,

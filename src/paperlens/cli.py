@@ -7,17 +7,23 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .analyzer import explain_paper, render_explain_markdown, run_batch_analysis
+from .analyzer import explain_paper, rebuild_fts_index, render_explain_markdown, run_batch_analysis
 from .analytics import compute_corpus_analytics, render_analytics_markdown, save_analytics_outputs
 from .benchmark import benchmark_manuscript, render_benchmark_markdown
 from .dashboard import write_dashboard
 from .evaluate import evaluate_against_gold, render_evaluation_markdown
 from .exports import fetch_records_for_export, save_citation_export
-from .ingest import ingest_crossref, ingest_file, ingest_openalex
-from .maintenance import build_sanitized_sample_db, export_csv_json, run_doctor
+from .ingest import ingest_crossref, ingest_file, ingest_openalex, ingest_pdf_dir
+from .maintenance import (
+    build_sanitized_sample_db,
+    export_csv_json,
+    export_dimensions_template,
+    import_dimensions_csv,
+    run_doctor,
+)
 from .profiles import PROFILES, register_profile_overrides
 from .retrieval import search_papers
-from .schema import connect, ensure_schema, now_iso
+from .schema import connect, ensure_schema, get_fts_tokenizer, now_iso
 
 
 def _ensure_utf8_stdio() -> None:
@@ -54,10 +60,50 @@ def cmd_analyze(args: argparse.Namespace) -> int:
             domain_filter=args.domain,
             limit=args.limit,
             rebuild_fts=not args.no_fts,
+            fts_tokenizer=getattr(args, "fts_tokenizer", None),
         )
     finally:
         conn.close()
     print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_rebuild_fts(args: argparse.Namespace) -> int:
+    conn = connect(args.db, readonly=False)
+    try:
+        count = rebuild_fts_index(conn, fts_tokenizer=args.fts_tokenizer)
+        active = get_fts_tokenizer(conn)
+        conn.commit()
+    finally:
+        conn.close()
+    print(json.dumps({"fts5_indexed_rows": count, "fts_tokenizer": active}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_export_dimensions_template(args: argparse.Namespace) -> int:
+    conn = connect(args.db, readonly=False)
+    try:
+        info = export_dimensions_template(
+            conn,
+            args.out,
+            framework_id=args.framework,
+            profile=args.profile,
+            limit=args.limit,
+            blank=args.blank,
+        )
+    finally:
+        conn.close()
+    print(json.dumps(info, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_import_dimensions(args: argparse.Namespace) -> int:
+    conn = connect(args.db, readonly=False)
+    try:
+        info = import_dimensions_csv(conn, args.file, framework_id=args.framework)
+    finally:
+        conn.close()
+    print(json.dumps(info, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -340,6 +386,7 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
 
 def cmd_ingest(args: argparse.Namespace) -> int:
     db_path = Path(args.db)
+    fts_tok = getattr(args, "fts_tokenizer", None)
     conn = connect(db_path, readonly=False)
     try:
         if args.openalex:
@@ -365,6 +412,17 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 domain_tag=args.domain or "",
                 journal_group=args.journal_group or "",
             )
+        elif getattr(args, "pdf_dir", None):
+            res = ingest_pdf_dir(
+                conn,
+                db_path,
+                args.pdf_dir,
+                recursive=args.recursive,
+                crossref_enrich=args.crossref_enrich,
+                domain_tag=args.domain or "",
+                journal_group=args.journal_group or "",
+                fts_tokenizer=fts_tok,
+            )
         elif args.file:
             res = ingest_file(
                 conn,
@@ -373,10 +431,15 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 journal_group=args.journal_group or "",
             )
         else:
-            raise SystemExit("Provide --openalex <query>, --crossref <query>, or --file <path.bib|.ris|.csv|.json|.jsonl>")
+            raise SystemExit(
+                "Provide --openalex <query>, --crossref <query>, --pdf-dir <folder>, or --file <path.bib|.ris|.csv|.json|.jsonl>"
+            )
 
         if args.analyze and res.get("inserted", 0) > 0:
-            res["analysis"] = run_batch_analysis(conn, db_path, rebuild_fts=True)
+            res["analysis"] = run_batch_analysis(conn, db_path, rebuild_fts=True, fts_tokenizer=fts_tok)
+        elif fts_tok:
+            rebuild_fts_index(conn, fts_tokenizer=fts_tok)
+            conn.commit()
     finally:
         conn.close()
     print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -401,11 +464,14 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--version", action="version", version=f"paperlens {__version__}")
     sub = ap.add_subparsers(dest="command", required=True)
 
-    # ingest (OpenAlex / Crossref API / BibTeX / RIS / CSV / JSON)
-    p_in = sub.add_parser("ingest", help="Ingest papers from OpenAlex/Crossref API or local .bib/.ris/.csv/.json files")
+    # ingest (OpenAlex / Crossref API / Local PDF folder / BibTeX / RIS / CSV / JSON)
+    p_in = sub.add_parser("ingest", help="Ingest papers from OpenAlex/Crossref API, local PDF folder, or .bib/.ris/.csv/.json files")
     p_in.add_argument("--db", required=True, help="Target SQLite database (created if missing)")
     p_in.add_argument("--openalex", default=None, help="OpenAlex search query string")
     p_in.add_argument("--crossref", default=None, help="Crossref Works API search query string")
+    p_in.add_argument("--pdf-dir", default=None, help="Directory of local *.pdf files (requires optional pypdf: pip install \"paperlens[pdf]\")")
+    p_in.add_argument("--recursive", action="store_true", help="Recursively scan subdirectories when using --pdf-dir")
+    p_in.add_argument("--crossref-enrich", action="store_true", help="Enrich local PDF metadata via Crossref API when DOI is detected")
     p_in.add_argument("--file", default=None, help="Local .bib, .ris, .csv, .json, or .jsonl file path")
     p_in.add_argument("--max-records", type=int, default=50, help="Max API records to fetch")
     p_in.add_argument("--year-min", type=int, default=None)
@@ -414,6 +480,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_in.add_argument("--domain", default="", help="Assign domain_tag to imported records")
     p_in.add_argument("--journal-group", default="", help="Assign journal_group label")
     p_in.add_argument("--oa-only", action="store_true", help="Only fetch Open Access records from OpenAlex")
+    p_in.add_argument("--fts-tokenizer", choices=("porter", "trigram"), default=None, help="FTS5 tokenizer ('porter' for English, 'trigram' for CJK/multilingual)")
     p_in.add_argument("--analyze", action="store_true", help="Automatically run PaperLens analysis & FTS5 after ingest")
     p_in.set_defaults(func=cmd_ingest)
 
@@ -431,8 +498,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_an.add_argument("--limit", type=int, default=None, help="Analyze only top N papers (for quick testing)")
     p_an.add_argument("--explain", default=None, help="Explain rule provenance for a single paper_id or DOI without writing to DB")
     p_an.add_argument("--json", action="store_true", help="Output --explain provenance as JSON")
+    p_an.add_argument("--fts-tokenizer", choices=("porter", "trigram"), default=None, help="FTS5 tokenizer ('porter' for English, 'trigram' for CJK/multilingual)")
     p_an.add_argument("--no-fts", action="store_true", help="Skip rebuilding FTS5 search index")
     p_an.set_defaults(func=cmd_analyze)
+
+    # rebuild-fts (switch or refresh FTS5 index tokenizer without re-running analysis)
+    p_fts = sub.add_parser("rebuild-fts", help="Rebuild SQLite FTS5 search index with 'porter' (English) or 'trigram' (CJK/multilingual)")
+    p_fts.add_argument("--db", required=True, help="Path to SQLite database")
+    p_fts.add_argument("--fts-tokenizer", choices=("porter", "trigram"), default="porter", help="Target FTS5 tokenizer")
+    p_fts.set_defaults(func=cmd_rebuild_fts)
 
     # explain (dedicated alias for analyze --explain)
     p_exp = sub.add_parser("explain", help="Trace exact matched regex rules, section scopes & confidence for a single paper")
@@ -454,6 +528,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_dim.add_argument("--max-score", type=float, default=5.0)
     p_dim.add_argument("--rationale", default="")
     p_dim.set_defaults(func=cmd_score_dimension)
+
+    # export-dimensions-template (Excel/Notion/Feishu team review CSV export)
+    p_edt = sub.add_parser("export-dimensions-template", help="Export UTF-8 BOM CSV spreadsheet for team multi-dimension scoring")
+    p_edt.add_argument("--db", required=True)
+    p_edt.add_argument("--framework", default="paperlens_6d", help="Framework ID to export")
+    p_edt.add_argument("--profile", default=None, help="Optional domain profile filter")
+    p_edt.add_argument("--limit", type=int, default=None, help="Optional max papers to include")
+    p_edt.add_argument("--blank", action="store_true", help="Leave score/rationale cells blank for blind human scoring")
+    p_edt.add_argument("--out", "-o", required=True, help="Output CSV path")
+    p_edt.set_defaults(func=cmd_export_dimensions_template)
+
+    # import-dimensions (batch import human-reviewed CSV scores with source_layer='manual')
+    p_idt = sub.add_parser("import-dimensions", help="Batch-import human-reviewed CSV scores into paper_dimensions (manual > auto)")
+    p_idt.add_argument("--db", required=True)
+    p_idt.add_argument("--file", required=True, help="Input CSV file (paper_id,dim_key,dim_label,score,max_score,rationale,reviewer)")
+    p_idt.add_argument("--framework", default="paperlens_6d", help="Target framework ID")
+    p_idt.set_defaults(func=cmd_import_dimensions)
 
     # search
     p_s = sub.add_parser("search", help="Hybrid FTS5 BM25 + faceted search")

@@ -1,6 +1,6 @@
 # PaperLens Scientific Methodology & Statistical Specification
 
-This document formalizes the analytical architecture, statistical estimators, and evaluation protocol implemented in **PaperLens v0.4.0**, following reproducible research software standards.
+This document formalizes the analytical architecture, statistical estimators, and evaluation protocol implemented in **PaperLens v0.5.0**, following reproducible research software standards.
 
 ---
 
@@ -81,6 +81,7 @@ Against any human-annotated JSONL/CSV gold set, PaperLens computes:
 
 ## 5. Hybrid Retrieval Architecture (`retrieval.py`)
 
-1. **SQLite FTS5 + BM25**: Indexed across `title` (weight `6.0`), `abstract` (`2.5`), `method_tags` (`2.0`), `journal` / `subtopic_tag` / `core_contribution` (`1.5`), and `journal_group` / `domain_tag` (`1.2`) with Porter stemming and Unicode61 tokenization.  
-   *(Language scope note: SQLite's `porter unicode61` tokenizer is designed for English and space-delimited languages and does not perform automatic CJK word segmentation. For Chinese-language corpora, include English titles/abstracts or plan a trigram/custom tokenizer extension.)*
+1. **SQLite FTS5 + BM25 (`porter` & `trigram`)**: Indexed across `title` (weight `6.0`), `abstract` (`2.5`), `method_tags` (`2.0`), `journal` / `subtopic_tag` / `core_contribution` (`1.5`), and `journal_group` / `domain_tag` (`1.2`).  
+   - **English / space-delimited corpora (default)**: uses `porter unicode61` stemming.
+   - **CJK / multilingual corpora (`--fts-tokenizer trigram`)**: uses SQLite 3.34+ built-in `trigram` substring indexing with zero third-party dependencies, automatically falling back to parameterized SQL `LIKE` matching for 1–2 character terms.
 2. **Pure-Python TF-IDF Cosine Similarity**: Used for manuscript-to-corpus comparator retrieval with log-dampened term frequency $(1 + \ln \text{tf})$ and smoothed IDF $\ln\left(\frac{N+1}{\text{df}+1}\right) + 1$.

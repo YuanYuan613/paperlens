@@ -1,0 +1,25 @@
+name: Feature Request
+description: Suggest a new capability, statistical estimator, exporter, or workflow improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Research Problem / Use Case
+      description: Describe the workflow gap or scientific question this feature would solve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution / CLI Interface
+      description: Share an example CLI command, output format, or API idea if you have one.
+    validations:
+      required: true
+  - type: checkboxes
+    id: zero_dep
+    attributes:
+      label: Dependency Compatibility
+      options:
+        - label: Can be implemented using Python 3.10+ stdlib + SQLite only (or as a strictly optional extra)

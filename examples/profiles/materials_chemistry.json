@@ -1,0 +1,156 @@
+{
+  "profiles": [
+    {
+      "profile_id": "materials_chemistry",
+      "display_name": "Materials Science & Chemistry",
+      "description": "Synthesis and characterization, electrochemistry/catalysis/batteries, density functional theory (DFT), molecular dynamics, and operando/in-situ testing.",
+      "domain_tags": [
+        "materials_science",
+        "chemistry",
+        "catalysis",
+        "energy_storage",
+        "nanomaterials"
+      ],
+      "journal_group_hints": [
+        "nature materials",
+        "advanced materials",
+        "journal of the american chemical society",
+        "jacs",
+        "angewandte chemie",
+        "acs nano",
+        "energy & environmental science",
+        "chemistry of materials",
+        "materials"
+      ],
+      "keyword_hints": [
+        "density functional theory",
+        "dft",
+        "electrocatalyst",
+        "lithium-ion battery",
+        "perovskite",
+        "x-ray diffraction",
+        "xps",
+        "tem",
+        "sem",
+        "in-situ",
+        "operando",
+        "cycling stability",
+        "overpotential",
+        "synthesis"
+      ],
+      "method_rules": [
+        {
+          "label": "Operando / In-Situ Characterization",
+          "pattern": "\\b(operando|in[- ]situ (?:xrd|xps|tem|raman|ftir|xas|xanes|exafs|characterization)|synchrotron|cryo[- ]em)\\b",
+          "weight": 1.9,
+          "scope": "method"
+        },
+        {
+          "label": "Wet-Lab Synthesis & Structural Characterization",
+          "pattern": "\\b(hydrothermal|solvothermal|chemical vapor deposition|cvd|atomic layer deposition|ald|x[- ]ray diffraction|xrd|xps|hrtem|sem|afm|nmr|raman spectroscopy|bet surface area)\\b",
+          "weight": 1.6,
+          "scope": "method"
+        },
+        {
+          "label": "Electrochemical / Device Performance Testing",
+          "pattern": "\\b(cyclic voltammetry|electrochemical impedance|eis|galvanostatic|coin cell|pouch cell|solar cell|photovoltaic|faradaic efficiency|tafel slope|overpotential|turnover frequency)\\b",
+          "weight": 1.6,
+          "scope": "method"
+        },
+        {
+          "label": "Density Functional Theory (DFT) / Ab-Initio",
+          "pattern": "\\b(density functional theory|dft|vasp|quantum espresso|first[- ]principles|ab[- ]initio|projected density of states|pdos|gibbs free energy|nudged elastic band|neb)\\b",
+          "weight": 1.6,
+          "scope": "method"
+        },
+        {
+          "label": "Molecular Dynamics / Phase-Field / ML Potentials",
+          "pattern": "\\b(molecular dynamics|lammps|gromacs|ab[- ]initio molecular dynamics|aimd|machine learning interatomic potential|mlip|phase[- ]field|grand canonical monte carlo)\\b",
+          "weight": 1.5,
+          "scope": "method"
+        },
+        {
+          "label": "Review / Perspective",
+          "pattern": "\\b(review|perspective|roadmap|progress report|recent advances)\\b",
+          "weight": 2.1,
+          "scope": "title"
+        }
+      ],
+      "validation_ladder": [
+        {
+          "tier": 4,
+          "label": "L4: Full-Device / Pouch-Cell / Pilot-Scale + Operando Mechanism Verification",
+          "pattern": "\\b(pouch cell|full[- ]cell|pilot[- ]scale|module[- ]level|certified efficiency|independent certification|operando.{0,50}(?:xas|xrd|tem|raman|xps))\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 3,
+          "label": "L3: Experimental Synthesis + Multi-Technique Characterization + Cycling/Replicate Testing",
+          "pattern": "\\b((?:xrd|xps|tem|sem).{0,80}(?:cycling stability|capacity retention|long[- ]term stability|\\d+\\s*cycles|error bars?|triplicate|independent batches?))\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 2,
+          "label": "L2: Lab-Scale Experimental Proof-of-Concept or DFT Validated Against Experiment",
+          "pattern": "\\b(synthesized|experimental(?:ly)? confirmed|coin cell|half[- ]cell|three[- ]electrode|dft.{0,50}experimental|consistent with experimental)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 1,
+          "label": "L1: Pure Computational Screening (DFT / MD / ML Prediction Only)",
+          "pattern": "\\b(first[- ]principles calculations?|dft calculations?|molecular dynamics simulation|high[- ]throughput screening|computational prediction)\\b",
+          "scope": "method"
+        }
+      ],
+      "outcome_rules": [
+        {
+          "label": "Energy / Catalytic / Electronic Performance",
+          "pattern": "\\b(power conversion efficiency|pce|specific capacity|energy density|overpotential|faradaic efficiency|selectivity|conductivity|bandgap|tensile strength|fracture toughness)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        },
+        {
+          "label": "Durability / Cycling & Thermal Stability",
+          "pattern": "\\b(cycling stability|capacity retention|degradation rate|thermal stability|shelf life|\\d+\\s*(?:h|hours|cycles))\\b",
+          "weight": 1.3,
+          "scope": "body"
+        }
+      ],
+      "theory_rules": [
+        {
+          "label": "Electronic Structure / Adsorption / Kinetics",
+          "pattern": "\\b(d[- ]band center|sabatier principle|scaling relation|marcus theory|butler[- ]volmer|arrhenius|phase diagram|thermodynamics)\\b",
+          "weight": 1.3,
+          "scope": "body"
+        }
+      ],
+      "design_rules": [
+        {
+          "label": "Control Samples / Reproducibility / Batch Replicates",
+          "pattern": "\\b(control sample|pristine|benchmark catalyst|pt/c|triplicate|independent (?:samples|cells|batches)|error bars?|standard deviation|mass loading)\\b",
+          "weight": 1.4,
+          "scope": "method"
+        }
+      ],
+      "rigor_rules": [
+        {
+          "label": "Long-Term Stability / Post-Mortem / Error Bars",
+          "pattern": "\\b(post[- ]mortem|after cycling|stability test|error bars?|standard deviation|reproducibility|convergence test|k[- ]point mesh|cutoff energy)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        }
+      ],
+      "limitation_rules": [
+        {
+          "label": "scalability_cost_or_degradation",
+          "pattern": "\\b(scalability|noble metal|precious metal|cost[- ]prohibitive|air[- ]sensitive|moisture[- ]sensitive|dendrite|leaching|sintering|toxicity)\\b",
+          "weight": 1.0,
+          "scope": "limitations"
+        }
+      ],
+      "default_method": "Materials Synthesis / Computational Study",
+      "default_outcome": "Material / Chemical Property",
+      "default_validation_label": "L0: Review / Perspective / Conceptual"
+    }
+  ]
+}

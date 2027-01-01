@@ -1,0 +1,48 @@
+name: New Domain Profile Request
+description: Propose a new discipline analysis profile (e.g., Ecology, Psychology, Law, Civil Engineering)
+title: "[Profile]: "
+labels: ["enhancement", "domain-profile"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        PaperLens supports zero-code community profiles via `--profiles-config` (see `docs/CONTRIBUTING_PROFILES.md` and `examples/profiles/`).
+        Use this template to request or collaboratively design a new discipline profile.
+  - type: input
+    id: discipline
+    attributes:
+      label: Target Discipline / Subfield
+      placeholder: "e.g., Cognitive Psychology / Structural Engineering / Ecology"
+    validations:
+      required: true
+  - type: textarea
+    id: methods
+    attributes:
+      label: Common Method Families & Keywords
+      description: List 5–8 typical research methods and distinctive keywords/journals in this field.
+      placeholder: |
+        - Method 1: ...
+        - Method 2: ...
+        - Representative journals: ...
+    validations:
+      required: true
+  - type: textarea
+    id: ladder
+    attributes:
+      label: Proposed Validation / Evidence Ladder (L0–L4)
+      description: How does this discipline rank rigor/evidence strength from L0 (lowest/conceptual) to L4 (highest)?
+      placeholder: |
+        - L4: ...
+        - L3: ...
+        - L2: ...
+        - L1: ...
+        - L0: ...
+    validations:
+      required: true
+  - type: textarea
+    id: dois
+    attributes:
+      label: 2–3 Representative Paper DOIs
+      description: Provide 2–3 published DOIs so maintainers can test routing & extraction with `paperlens explain`.
+    validations:
+      required: true
