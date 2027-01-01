@@ -46,7 +46,7 @@
    - 利用 SQLite 3.34+ 原生 `trigram` 分词器，**无需安装 jieba 或任何第三方 NLP 库**，直接支持连续中文子串检出，并对 1–2 字短词自动降级到 `LIKE` 精确匹配；
    - 老库随时可通过 `paperlens rebuild-fts --db my_papers.sqlite --fts-tokenizer trigram` 无损切换分词器。
 3. **跨学科社区模板库 + 团队 CSV 多维评分协作（`examples/profiles/` & `export/import-dimensions`）**
-   - 除内置 5 大领域画像外，仓库 `examples/profiles/` 开箱即用提供 **生物医学与临床试验**（`biomedicine_clinical.json`）、**经济学与因果推断**（`economics_causal.json`）、**材料与化学**（`materials_chemistry.json`）3 套 JSON 模板；
+   - 除内置 5 大领域画像外，仓库 `examples/profiles/` 开箱即用提供 **8 套热门主流学科 JSON 模板**：**生物医学与临床试验**（`biomedicine_clinical.json`）、**经济学与因果推断**（`economics_causal.json`）、**材料与化学储能**（`materials_chemistry.json`）、**心理学与教育学**（`psychology_education.json`）、**管理学与商科/信息系统**（`management_business.json`）、**机械/机器人/电气与能源工程**（`engineering_energy_robotics.json`）、**环境科学/气候与遥感**（`environmental_climate.json`）、**法学/政治学与公共政策**（`law_public_policy.json`），共覆盖 **13 大学科门类**；
    - 支持 `export-dimensions-template` 导出 UTF-8 BOM 表格（Excel / 飞书 / Notion 打开不乱码，支持 `--blank` 盲审模式）以及 `import-dimensions` 批量写回人工核验分（自动标记 `source_layer='manual'`，永远覆盖自动分）。
 4. **全中文 / 英文离线交互式科研可视化看板（`dashboard --lang zh|en`）**
    - 单文件、零 CDN、断网即用，双击 `.html` 在浏览器中直接交互；

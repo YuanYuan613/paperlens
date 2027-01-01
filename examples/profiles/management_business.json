@@ -1,0 +1,159 @@
+{
+  "profiles": [
+    {
+      "profile_id": "management_business",
+      "display_name": "Management, Marketing & Information Systems",
+      "description": "Strategic management, organizational behavior, operations & supply chain management, digital marketing, and information systems (UTD24 / FT50).",
+      "domain_tags": [
+        "management",
+        "business",
+        "marketing",
+        "information_systems",
+        "supply_chain"
+      ],
+      "journal_group_hints": [
+        "academy of management journal",
+        "academy of management review",
+        "strategic management journal",
+        "management science",
+        "mis quarterly",
+        "information systems research",
+        "journal of marketing",
+        "journal of consumer research",
+        "journal of operations management",
+        "organization science",
+        "management",
+        "marketing",
+        "business"
+      ],
+      "keyword_hints": [
+        "firm performance",
+        "supply chain",
+        "platform ecosystem",
+        "digital transformation",
+        "corporate governance",
+        "esg",
+        "consumer behavior",
+        "innovation performance",
+        "panel regression",
+        "fsqca",
+        "pls-sem",
+        "dynamic capabilities",
+        "resource-based view"
+      ],
+      "method_rules": [
+        {
+          "label": "Archival Panel Econometrics / Event Study",
+          "pattern": "\\b(panel (?:data|regression)|compustat|csmar|wind database|difference[- ]in[- ]differences|propensity score matching|heckman two[- ]stage|instrumental variable|event study|fixed effects)\\b",
+          "weight": 1.8,
+          "scope": "method"
+        },
+        {
+          "label": "Field / Online Consumer & Platform Experiment",
+          "pattern": "\\b(field experiment|a/b test(?:ing)?|randomized.{0,25}(?:users|consumers|customers)|online experiment|conjoint analysis|discrete choice experiment|vignette experiment)\\b",
+          "weight": 1.8,
+          "scope": "method"
+        },
+        {
+          "label": "Survey / PLS-SEM / fsQCA Configurational Analysis",
+          "pattern": "\\b(pls[- ]sem|partial least squares|structural equation model|fsqca|fuzzy[- ]set qualitative comparative analysis|multi[- ]wave survey|matched dyadic|managerial survey)\\b",
+          "weight": 1.6,
+          "scope": "method"
+        },
+        {
+          "label": "Analytical Game Theory / Operations Modeling",
+          "pattern": "\\b(stackelberg game|nash equilibrium|newsvendor|principal[- ]agent|contract design|revenue sharing|pricing strategy|supply chain coordination|analytical model)\\b",
+          "weight": 1.5,
+          "scope": "method"
+        },
+        {
+          "label": "Multiple Case Study / Grounded Theory / Ethnography",
+          "pattern": "\\b(multiple[- ]case study|longitudinal case study|inductive qualitative|gioia methodology|eisenhardt|grounded theory|ethnographic|process study)\\b",
+          "weight": 1.4,
+          "scope": "method"
+        },
+        {
+          "label": "Systematic Review / Bibliometric Study",
+          "pattern": "\\b(systematic (?:literature )?review|bibliometric|meta[- ]analysis|state[- ]of[- ]the[- ]art review)\\b",
+          "weight": 2.2,
+          "scope": "title"
+        }
+      ],
+      "validation_ladder": [
+        {
+          "tier": 4,
+          "label": "L4: Large-Scale Field Experiment (Platform/Firm) or Multi-Method Triangulation",
+          "pattern": "\\b(field experiment.{0,50}(?:platform|retailer|firm|customers|users)|large[- ]scale a/b test|multi[- ]method.{0,40}(?:archival|experiment|field)|natural experiment.{0,40}difference[- ]in[- ]differences)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 3,
+          "label": "L3: Multi-Year Archival Panel with Endogeneity Controls (IV/DID/PSM/Heckman)",
+          "pattern": "\\b((?:compustat|csmar|listed firms|panel data).{0,60}(?:difference[- ]in[- ]differences|instrumental variable|heckman|propensity score|placebo test)|multi[- ]study.{0,30}experiments?)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 2,
+          "label": "L2: Cross-Sectional Firm/Consumer Survey (SEM/fsQCA) or Longitudinal Case Study",
+          "pattern": "\\b(pls[- ]sem|structural equation|fsqca|survey of.{0,30}(?:firms|managers|consumers)|multiple[- ]case study|longitudinal case)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 1,
+          "label": "L1: Single Case Study / Analytical Toy Model / Numerical Illustration",
+          "pattern": "\\b(single case study|numerical example|numerical illustration|stylized analytical model|exploratory interviews?)\\b",
+          "scope": "method"
+        }
+      ],
+      "outcome_rules": [
+        {
+          "label": "Firm Performance / Innovation / Valuation & ESG",
+          "pattern": "\\b(firm performance|roa|tobin'?s? q|innovation performance|patent|esg performance|market share|profitability|supply chain resilience|stock return)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        },
+        {
+          "label": "Consumer Conversion / Adoption / Engagement",
+          "pattern": "\\b(purchase intention|willingness to pay|conversion rate|click[- ]through|customer satisfaction|user adoption|retention|word[- ]of[- ]mouth)\\b",
+          "weight": 1.3,
+          "scope": "body"
+        }
+      ],
+      "theory_rules": [
+        {
+          "label": "Strategic / Organizational / IS Theory",
+          "pattern": "\\b(resource[- ]based view|dynamic capabilities|institutional theory|agency theory|transaction cost|stakeholder theory|signaling theory|technology acceptance model|utaut|upper echelons)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        }
+      ],
+      "design_rules": [
+        {
+          "label": "Endogeneity / Common-Method Bias / Identification Checks",
+          "pattern": "\\b(endogeneity|heckman|instrumental variable|propensity score|harman'?s? single[- ]factor|common method (?:bias|variance)|marker variable|lagged independent)\\b",
+          "weight": 1.5,
+          "scope": "method"
+        }
+      ],
+      "rigor_rules": [
+        {
+          "label": "Robustness / Heterogeneity / Mechanism & Alternative Measures",
+          "pattern": "\\b(robustness checks?|alternative measures?|mechanism analysis|mediation|heterogeneity analysis|subsample analysis|placebo test|winsoriz)\\b",
+          "weight": 1.5,
+          "scope": "body"
+        }
+      ],
+      "limitation_rules": [
+        {
+          "label": "single_country_or_endogeneity_limit",
+          "pattern": "\\b(single country|chinese listed firms|cross[- ]sectional survey|common method bias|reverse causality|omitted variable|self[- ]selection bias)\\b",
+          "weight": 1.0,
+          "scope": "limitations"
+        }
+      ],
+      "default_method": "Empirical / Analytical Management Study",
+      "default_outcome": "Firm / Organizational / Market Outcome",
+      "default_validation_label": "L0: Conceptual Framework / Editorial / Practitioner Review"
+    }
+  ]
+}

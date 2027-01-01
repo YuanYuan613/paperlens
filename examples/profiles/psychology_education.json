@@ -1,0 +1,158 @@
+{
+  "profiles": [
+    {
+      "profile_id": "psychology_education",
+      "display_name": "Psychology, Cognitive Science & Education",
+      "description": "Experimental psychology, neuroimaging/fMRI/EEG, structural equation modeling (SEM), longitudinal & psychometric studies, and educational intervention trials.",
+      "domain_tags": [
+        "psychology",
+        "cognitive_science",
+        "education",
+        "neuroscience",
+        "behavioral_science"
+      ],
+      "journal_group_hints": [
+        "psychological science",
+        "journal of personality and social psychology",
+        "jpsp",
+        "psychological bulletin",
+        "nature human behaviour",
+        "trends in cognitive sciences",
+        "computers & education",
+        "educational researcher",
+        "journal of educational psychology",
+        "psychology",
+        "education"
+      ],
+      "keyword_hints": [
+        "structural equation modeling",
+        "randomized intervention",
+        "cognitive load",
+        "working memory",
+        "psychometric",
+        "likert scale",
+        "cronbach's alpha",
+        "fmri",
+        "eeg",
+        "mediation analysis",
+        "self-efficacy",
+        "learning outcomes",
+        "pre-registered",
+        "cohen's d"
+      ],
+      "method_rules": [
+        {
+          "label": "Systematic Review / Psychometric Meta-Analysis",
+          "pattern": "\\b(systematic review|meta[- ]analysis|prisma|umbrella review|three[- ]level meta[- ]analysis|p[- ]curve|funnel plot)\\b",
+          "weight": 2.3,
+          "scope": "title"
+        },
+        {
+          "label": "Randomized Behavioral / Educational Experiment",
+          "pattern": "\\b(randomi[sz]ed (?:experiment|trial|intervention)|between[- ]subjects|within[- ]subjects|factorial design|pre[- ]?test.{0,25}post[- ]?test|experimental group.{0,30}control group|quasi[- ]experimental)\\b",
+          "weight": 1.9,
+          "scope": "method"
+        },
+        {
+          "label": "Structural Equation Modeling (SEM) / Mediation & Moderation",
+          "pattern": "\\b(structural equation model(?:ing)?|confirmatory factor analysis|cfa|exploratory factor analysis|path analysis|mediation analysis|moderated mediation|latent class|item response theory|irt)\\b",
+          "weight": 1.7,
+          "scope": "method"
+        },
+        {
+          "label": "Longitudinal / Experience Sampling / Diary Study",
+          "pattern": "\\b(longitudinal study|cross[- ]lagged panel|ri[- ]clpm|experience sampling|ecological momentary assessment|daily diary|multilevel model(?:ing)?|hierarchical linear model(?:ing)?|hlm)\\b",
+          "weight": 1.6,
+          "scope": "method"
+        },
+        {
+          "label": "Neuroimaging / Psychophysiology / Eye-Tracking",
+          "pattern": "\\b(fmri|functional mri|electroencephalography|eeg|erp|event[- ]related potential|eye[- ]tracking|fnirs|tms|transcranial magnetic|skin conductance|heart rate variability)\\b",
+          "weight": 1.6,
+          "scope": "method"
+        },
+        {
+          "label": "Qualitative / Mixed-Methods / Classroom Ethnography",
+          "pattern": "\\b(thematic analysis|grounded theory|semi[- ]structured interviews?|focus groups?|mixed[- ]methods|classroom observation|think[- ]aloud protocol)\\b",
+          "weight": 1.3,
+          "scope": "method"
+        }
+      ],
+      "validation_ladder": [
+        {
+          "tier": 4,
+          "label": "L4: Pre-Registered Multi-Lab / Registered Report / Large-Scale RCT or Meta-Analysis",
+          "pattern": "\\b(registered report|multi[- ]lab replication|manylabs|pre[- ]?registered.{0,40}(?:randomi[sz]ed|experiment|osf\\.io)|cluster[- ]randomi[sz]ed.{0,40}schools?|meta[- ]analysis.{0,40}k\\s*=\\s*\\d{2,})\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 3,
+          "label": "L3: Controlled Experiment / Longitudinal Cohort / Neuroimaging with Power Analysis",
+          "pattern": "\\b(a priori power analysis|g\\*?power|randomi[sz]ed.{0,30}(?:condition|intervention)|longitudinal.{0,30}(?:waves?|months?|years?)|fmri.{0,40}participants|measurement invariance|n\\s*=\\s*\\d{3,})\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 2,
+          "label": "L2: Cross-Sectional Survey / SEM / Single-Lab Quasi-Experiment",
+          "pattern": "\\b(cross[- ]sectional survey|structural equation model|confirmatory factor analysis|quasi[- ]experimental|undergraduate (?:students|participants)|prolific|mturk|questionnaire)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 1,
+          "label": "L1: Pilot Study / Small Qualitative Sample / Scale Development Prototype",
+          "pattern": "\\b(pilot study|exploratory study|small sample|case study|qualitative interview|preliminary findings|scale development)\\b",
+          "scope": "method"
+        }
+      ],
+      "outcome_rules": [
+        {
+          "label": "Learning Achievement / Cognitive Performance",
+          "pattern": "\\b(learning outcomes?|academic achievement|test scores?|reaction time|accuracy|working memory|cognitive load|problem[- ]solving|transfer performance)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        },
+        {
+          "label": "Mental Health / Well-Being / Affect & Behavior",
+          "pattern": "\\b(anxiety|depression|well[- ]being|self[- ]efficacy|motivation|engagement|burnout|prosocial behavior|attitude change|behavioral intention)\\b",
+          "weight": 1.3,
+          "scope": "body"
+        }
+      ],
+      "theory_rules": [
+        {
+          "label": "Cognitive / Learning / Motivational Theory",
+          "pattern": "\\b(cognitive load theory|self[- ]determination theory|social cognitive theory|theory of planned behavior|self[- ]regulated learning|dual[- ]process theory|expectancy[- ]value theory|constructivism)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        }
+      ],
+      "design_rules": [
+        {
+          "label": "Pre-Registration / IRB / Power & Psychometric Reliability",
+          "pattern": "\\b(pre[- ]?registered|aspredicted|osf\\.io|institutional review board|irb|g\\*?power|power analysis|cronbach'?s? alpha|mcdonald'?s? omega|inter[- ]rater reliability|cohen'?s? kappa)\\b",
+          "weight": 1.5,
+          "scope": "method"
+        }
+      ],
+      "rigor_rules": [
+        {
+          "label": "Effect Sizes / Fit Indices / Multiple-Comparison & Bayes Factors",
+          "pattern": "\\b(cohen'?s? d|hedges'? g|partial eta[- ]squared|rmsea|cfi|tli|srmr|bayes factor|bonferroni|holm|measurement invariance|bootstrap.{0,20}confidence interval)\\b",
+          "weight": 1.5,
+          "scope": "body"
+        }
+      ],
+      "limitation_rules": [
+        {
+          "label": "weird_sample_or_self_report_bias",
+          "pattern": "\\b(weird sample|self[- ]report(?:ed)? bias|common method (?:bias|variance)|social desirability|cross[- ]sectional design|cannot establish causality|convenience sample)\\b",
+          "weight": 1.0,
+          "scope": "limitations"
+        }
+      ],
+      "default_method": "Empirical Psychology / Education Study",
+      "default_outcome": "Behavioral / Cognitive / Learning Outcome",
+      "default_validation_label": "L0: Theoretical Review / Commentary / Opinion"
+    }
+  ]
+}

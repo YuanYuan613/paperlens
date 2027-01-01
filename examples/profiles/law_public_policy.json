@@ -1,0 +1,160 @@
+{
+  "profiles": [
+    {
+      "profile_id": "law_public_policy",
+      "display_name": "Law, Political Science & Public Policy",
+      "description": "Empirical legal studies, AI & platform governance, comparative public policy, international relations, political behavior, and regulatory impact evaluation.",
+      "domain_tags": [
+        "law",
+        "public_policy",
+        "political_science",
+        "governance",
+        "regulation"
+      ],
+      "journal_group_hints": [
+        "american political science review",
+        "american journal of political science",
+        "journal of politics",
+        "policy studies journal",
+        "public administration review",
+        "journal of empirical legal studies",
+        "harvard law review",
+        "stanford law review",
+        "telecommunications policy",
+        "government information quarterly",
+        "law",
+        "policy",
+        "governance"
+      ],
+      "keyword_hints": [
+        "public policy",
+        "regulatory",
+        "legislation",
+        "judicial",
+        "court rulings",
+        "ai governance",
+        "eu ai act",
+        "gdpr",
+        "voting behavior",
+        "survey experiment",
+        "conjoint experiment",
+        "policy diffusion",
+        "public administration",
+        "institutional reform"
+      ],
+      "method_rules": [
+        {
+          "label": "Survey / Conjoint / Field Policy Experiment",
+          "pattern": "\\b(survey experiment|conjoint experiment|list experiment|vignette experiment|field experiment|randomized policy|vignette study)\\b",
+          "weight": 1.9,
+          "scope": "method"
+        },
+        {
+          "label": "Quasi-Experimental Policy Evaluation (DID / RDD / Synthetic Control)",
+          "pattern": "\\b(policy evaluation|difference[- ]in[- ]differences|regression discontinuity|synthetic control|policy diffusion|event history analysis|natural experiment|staggered adoption)\\b",
+          "weight": 1.8,
+          "scope": "method"
+        },
+        {
+          "label": "Computational Text / Legislative & Judicial Corpus Analysis",
+          "pattern": "\\b(text[- ]as[- ]data|topic model(?:ing)?|structural topic model|wordfish|legislative corpus|court decisions?|judicial opinions?|roll[- ]call voting|automated content analysis)\\b",
+          "weight": 1.6,
+          "scope": "method"
+        },
+        {
+          "label": "Comparative Case Study / Process Tracing / QCA",
+          "pattern": "\\b(process tracing|comparative case study|comparative historical|qualitative comparative analysis|qca|elite interviews?|document analysis|discourse analysis)\\b",
+          "weight": 1.5,
+          "scope": "method"
+        },
+        {
+          "label": "Doctrinal / Normative Legal & Regulatory Analysis",
+          "pattern": "\\b(doctrinal analysis|statutory interpretation|constitutional|jurisprudence|eu ai act|gdpr|regulatory framework|legal liability|normative analysis)\\b",
+          "weight": 1.4,
+          "scope": "method"
+        },
+        {
+          "label": "Policy / Legal Review",
+          "pattern": "\\b(systematic review|literature review|meta[- ]analysis|state of the field)\\b",
+          "weight": 2.1,
+          "scope": "title"
+        }
+      ],
+      "validation_ladder": [
+        {
+          "tier": 4,
+          "label": "L4: Pre-Registered Policy/Survey Experiment or Multi-Jurisdiction Quasi-Experiment",
+          "pattern": "\\b(pre[- ]?registered.{0,40}(?:survey|conjoint|field) experiment|egap|cross[- ]national.{0,40}(?:difference[- ]in[- ]differences|panel|natural experiment)|administrative records.{0,40}policy)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 3,
+          "label": "L3: Empirical Policy Evaluation / Large Judicial-Legislative Corpus / Nationally Representative Survey",
+          "pattern": "\\b(nationally representative|probability sample|difference[- ]in[- ]differences|regression discontinuity|court rulings?.{0,30}\\d{3,}|legislative.{0,30}\\d{3,}|conjoint experiment)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 2,
+          "label": "L2: Comparative Multi-Case Process Tracing / Cross-Sectional Public Opinion Survey",
+          "pattern": "\\b(process tracing|comparative case study|cross[- ]sectional survey|content analysis|qca|elite interviews?)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 1,
+          "label": "L1: Single-Jurisdiction Case Study / Exploratory Policy Analysis",
+          "pattern": "\\b(single case|case study of|exploratory analysis|policy brief|preliminary review)\\b",
+          "scope": "method"
+        }
+      ],
+      "outcome_rules": [
+        {
+          "label": "Policy Compliance / Institutional Effectiveness & Governance",
+          "pattern": "\\b(policy compliance|regulatory effectiveness|governance capacity|public trust|accountability|welfare outcomes?|implementation gap|policy adoption)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        },
+        {
+          "label": "Political Behavior / Judicial & Democratic Outcomes",
+          "pattern": "\\b(voter turnout|public support|polarization|judicial decision|litigation|rights protection|democratic legitimacy|civic participation)\\b",
+          "weight": 1.3,
+          "scope": "body"
+        }
+      ],
+      "theory_rules": [
+        {
+          "label": "Institutional / Policy Process / Legal Theory",
+          "pattern": "\\b(multiple streams|advocacy coalition|punctuated equilibrium|institutionalism|polycentric governance|principal[- ]agent|deliberative democracy|constitutionalism)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        }
+      ],
+      "design_rules": [
+        {
+          "label": "Identification / Sampling Weights / Coding Reliability",
+          "pattern": "\\b(pre[- ]?analysis plan|sampling weights?|inter[- ]coder reliability|krippendorff'?s? alpha|placebo test|balance check|triangulation)\\b",
+          "weight": 1.5,
+          "scope": "method"
+        }
+      ],
+      "rigor_rules": [
+        {
+          "label": "Sensitivity / Subgroup / Placebo & Counterfactual Checks",
+          "pattern": "\\b(robustness checks?|placebo|heterogeneous effects?|subgroup analysis|alternative specifications?|falsification|counterfactual)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        }
+      ],
+      "limitation_rules": [
+        {
+          "label": "jurisdictional_or_hypothetical_bias",
+          "pattern": "\\b(single jurisdiction|hypothetical vignette|social desirability|external validity|data transparency|selection bias|regulatory lag)\\b",
+          "weight": 1.0,
+          "scope": "limitations"
+        }
+      ],
+      "default_method": "Empirical / Comparative Policy & Legal Study",
+      "default_outcome": "Governance / Policy / Legal Outcome",
+      "default_validation_label": "L0: Doctrinal / Normative Legal Commentary"
+    }
+  ]
+}

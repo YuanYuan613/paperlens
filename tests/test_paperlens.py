@@ -586,7 +586,7 @@ class PaperLensTestSuite(unittest.TestCase):
                 conn.close()
 
     def test_v05_community_profile_templates_valid(self):
-        """Ensure all 3 community JSON templates in examples/profiles/ load, compile, and route cleanly."""
+        """Ensure all 8 community JSON templates in examples/profiles/ load, compile, and route cleanly."""
         from paperlens.profiles import load_profile_overrides, route_profile
 
         repo_root = Path(__file__).resolve().parents[1]
@@ -606,6 +606,31 @@ class PaperLensTestSuite(unittest.TestCase):
                 "materials_chemistry",
                 "Operando X-ray Diffraction and DFT Study of Perovskite Electrocatalyst",
                 "Density functional theory and in-situ TEM characterization demonstrate high cycling stability and low overpotential.",
+            ),
+            "psychology_education.json": (
+                "psychology_education",
+                "Pre-Registered Randomized Intervention on Working Memory and Learning Outcomes",
+                "Using structural equation modeling and fMRI with Cronbach's alpha reliability and Cohen's d effect size, we test cognitive load theory.",
+            ),
+            "management_business.json": (
+                "management_business",
+                "Digital Transformation, ESG and Firm Performance in Platform Ecosystems",
+                "Using panel regression, PLS-SEM, and fsQCA grounded in dynamic capabilities and resource-based view, we analyze supply chain and consumer behavior.",
+            ),
+            "engineering_energy_robotics.json": (
+                "engineering_energy_robotics",
+                "Hardware-in-the-Loop Model Predictive Control for Autonomous UAV and Microgrid Integration",
+                "Validated via finite element analysis, computational fluid dynamics, SLAM lidar testbed, and physical prototype deployment.",
+            ),
+            "environmental_climate.json": (
+                "environmental_climate",
+                "Life Cycle Assessment and Sentinel-2 Remote Sensing of Carbon Neutrality Pathways",
+                "Combining CMIP6 climate projections, Landsat GIS monitoring, PM2.5 and microplastics sampling, we evaluate greenhouse gas and ecosystem services.",
+            ),
+            "law_public_policy.json": (
+                "law_public_policy",
+                "Conjoint Survey Experiment on EU AI Act Governance and Regulatory Compliance",
+                "We analyze judicial court rulings, legislative policy diffusion, GDPR regulation, and public administration reform.",
             ),
         }
         for fname, (pid, title, abstract) in expected.items():

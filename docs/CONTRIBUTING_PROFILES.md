@@ -7,6 +7,11 @@ Instead of bloating core code with every niche subfield, PaperLens supports **ze
 - [`examples/profiles/biomedicine_clinical.json`](../examples/profiles/biomedicine_clinical.json) — Biomedicine & Clinical Trials (RCTs, cohort/case-control, IRB/CONSORT/ClinicalTrials.gov)
 - [`examples/profiles/economics_causal.json`](../examples/profiles/economics_causal.json) — Economics & Causal Inference (DID, IV/2SLS, RDD, Synthetic Control, parallel trends & placebo checks)
 - [`examples/profiles/materials_chemistry.json`](../examples/profiles/materials_chemistry.json) — Materials Science & Chemistry (DFT, MD, wet-lab characterization, operando/in-situ & cycling stability)
+- [`examples/profiles/psychology_education.json`](../examples/profiles/psychology_education.json) — Psychology, Cognitive Science & Education (Randomized interventions, SEM/CFA, fMRI/EEG, pre-registration & Cohen's d)
+- [`examples/profiles/management_business.json`](../examples/profiles/management_business.json) — Management, Marketing & Information Systems (UTD24/FT50 archival panels, A/B & field experiments, PLS-SEM/fsQCA, ESG & supply chain)
+- [`examples/profiles/engineering_energy_robotics.json`](../examples/profiles/engineering_energy_robotics.json) — Mechanical, Robotics, Electrical & Energy Engineering (Physical prototypes, HIL, MPC, SLAM, FEM/CFD, smart grids & digital twins)
+- [`examples/profiles/environmental_climate.json`](../examples/profiles/environmental_climate.json) — Environmental Science, Climate & Sustainability (Remote sensing/GIS, CMIP6, LCA/carbon neutrality, water/air pollution & ecology)
+- [`examples/profiles/law_public_policy.json`](../examples/profiles/law_public_policy.json) — Law, Political Science & Public Policy (Survey/conjoint experiments, policy DID/RDD, judicial/legislative text-as-data, AI & GDPR governance)
 
 ---
 

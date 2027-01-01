@@ -53,7 +53,7 @@ Most literature tools stop at PDF storage or send unpublished drafts to external
 | Command | Scientific Capability |
 |---|---|
 | `paperlens ingest` | Zero-dependency **OpenAlex API**, **Crossref Works API**, local **BibTeX (`.bib`) / RIS (`.ris`) / CSV / JSON / JSONL**, plus optional **local PDF folder (`--pdf-dir`)** batch ingestion with DOI detection & `--crossref-enrich` |
-| `paperlens analyze` | Non-destructive section-aware multi-domain distillation (5 built-in + 3 community JSON profiles in `examples/profiles/`), negation-guarded validation ladder, automatic **6D `paper_dimensions` scoring**, & SQLite FTS5 index (`--fts-tokenizer porter\|trigram`) |
+| `paperlens analyze` | Non-destructive section-aware multi-domain distillation (5 built-in + 8 mainstream community JSON profiles in `examples/profiles/`: biomedicine, economics, materials, psychology/education, management/business, engineering/robotics, environment/climate, law/policy), negation-guarded validation ladder, automatic **6D `paper_dimensions` scoring**, & SQLite FTS5 index (`--fts-tokenizer porter\|trigram`) |
 | `paperlens rebuild-fts` | Switch or rebuild SQLite FTS5 search index between `porter` (English) and `trigram` (**zero-dependency CJK / multilingual substring search**) without re-running analysis |
 | `paperlens explain` | **Rule provenance mode (`--explain`)**: trace exact matched regex rules, section scopes, snippets, and confidence breakdown for any paper |
 | `paperlens score-dimension` | Store custom multi-dimension rubric scores (e.g., 6D/12D review frameworks) into `paper_dimensions` with `manual > auto` precedence |

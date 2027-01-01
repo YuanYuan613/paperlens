@@ -1,0 +1,157 @@
+{
+  "profiles": [
+    {
+      "profile_id": "environmental_climate",
+      "display_name": "Environmental Science, Climate & Sustainability",
+      "description": "Climate modeling, remote sensing & GIS, water/air pollution control, carbon neutrality & life cycle assessment (LCA), and ecology/biodiversity.",
+      "domain_tags": [
+        "environmental_science",
+        "climate_change",
+        "remote_sensing",
+        "sustainability",
+        "ecology"
+      ],
+      "journal_group_hints": [
+        "environmental science & technology",
+        "nature climate change",
+        "water research",
+        "science of the total environment",
+        "journal of cleaner production",
+        "remote sensing of environment",
+        "global change biology",
+        "environmental",
+        "climate",
+        "ecology"
+      ],
+      "keyword_hints": [
+        "life cycle assessment",
+        "carbon neutrality",
+        "remote sensing",
+        "sentinel-2",
+        "landsat",
+        "pm2.5",
+        "microplastics",
+        "wastewater treatment",
+        "cmip6",
+        "greenhouse gas",
+        "ecosystem services",
+        "biodiversity",
+        "gis",
+        "hydrological model"
+      ],
+      "method_rules": [
+        {
+          "label": "Field Monitoring / Sampling & Environmental Chemistry",
+          "pattern": "\\b(field sampling|monitoring stations?|eddy covariance|water samples?|soil samples?|gc[- ]ms|lc[- ]ms|icp[- ]ms|wastewater treatment|adsorption|photocatalysis|biodegradation)\\b",
+          "weight": 1.7,
+          "scope": "method"
+        },
+        {
+          "label": "Remote Sensing / GIS / Spatio-Temporal Earth Observation",
+          "pattern": "\\b(remote sensing|landsat|sentinel[- ]?[12]|modis|google earth engine|gis|ndvi|sar|lidar|land use.{0,20}land cover|lulc|spatio[- ]?temporal)\\b",
+          "weight": 1.8,
+          "scope": "method"
+        },
+        {
+          "label": "Life Cycle Assessment (LCA) / Carbon Accounting / MFA",
+          "pattern": "\\b(life cycle assessment|lca|cradle[- ]to[- ]grave|material flow analysis|input[- ]output analysis|carbon footprint|scope [123] emissions?|techno[- ]economic analysis|tea)\\b",
+          "weight": 1.7,
+          "scope": "method"
+        },
+        {
+          "label": "Earth System / Climate / Hydrological Modeling",
+          "pattern": "\\b(cmip[56]|wrf|swat|earth system model|general circulation model|gcm|ssp[1235]|rcp[2468]|hydrological model|air quality model|cmaq|geos[- ]chem)\\b",
+          "weight": 1.7,
+          "scope": "method"
+        },
+        {
+          "label": "Ecological / Biodiversity / Toxicological Assessment",
+          "pattern": "\\b(biodiversity|species distribution model|maxent|ecological risk|ecotoxicity|microbiome|16s rrna|metagenomics|trophic|ecosystem services)\\b",
+          "weight": 1.5,
+          "scope": "method"
+        },
+        {
+          "label": "Environmental Review / Global Meta-Analysis",
+          "pattern": "\\b(systematic review|meta[- ]analysis|global synthesis|review|perspective)\\b",
+          "weight": 2.2,
+          "scope": "title"
+        }
+      ],
+      "validation_ladder": [
+        {
+          "tier": 4,
+          "label": "L4: Multi-Site/Global Field Observation Network, Multi-Year Satellite + Ground Truth, or Global Meta-Analysis",
+          "pattern": "\\b(global (?:dataset|meta[- ]analysis|observations?|synthesis)|multi[- ]site.{0,30}(?:monitoring|sampling)|ground[- ]truth.{0,40}(?:satellite|remote sensing)|fluxnet|cmip6.{0,40}observations?|pilot[- ]scale.{0,30}(?:plant|reactor))\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 3,
+          "label": "L3: Regional Field Sampling / Cross-Validated Remote Sensing / Calibrated Basin Model",
+          "pattern": "\\b(field (?:sampling|monitoring|measurements?)|in[- ]situ measurements?|ground validation|calibrated and validated|nash[- ]sutcliffe|nse|out[- ]of[- ]sample|cross[- ]validation|batch.{0,20}column experiments?)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 2,
+          "label": "L2: Lab-Scale Batch Experiment / Regional Inventory LCA / Uncalibrated Scenario Model",
+          "pattern": "\\b(batch experiments?|lab[- ]scale|life cycle inventory|ecoinvent|scenario analysis|spatial analysis|gis overlay)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 1,
+          "label": "L1: Conceptual Scenario / Single-Point Exploratory Estimate",
+          "pattern": "\\b(preliminary assessment|exploratory estimate|conceptual framework|single site|hypothetical scenario)\\b",
+          "scope": "method"
+        }
+      ],
+      "outcome_rules": [
+        {
+          "label": "Emissions / Carbon / Removal Efficiency & Concentration",
+          "pattern": "\\b(removal efficiency|co2 emissions?|greenhouse gas|ghg|global warming potential|gwp|pm2\\.5|concentration|degradation rate|carbon sequestration)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        },
+        {
+          "label": "Ecosystem / Climate / Hydrological Impact",
+          "pattern": "\\b(temperature anomaly|precipitation|runoff|drought|biodiversity loss|ecosystem services|health risk|hazard quotient|land degradation)\\b",
+          "weight": 1.3,
+          "scope": "body"
+        }
+      ],
+      "theory_rules": [
+        {
+          "label": "Biogeochemical / Sustainability / Socio-Ecological Framework",
+          "pattern": "\\b(planetary boundaries|circular economy|socio[- ]ecological|coupled human and natural|biogeochemical cycle|environmental kuznets|iso 14040|ipcc)\\b",
+          "weight": 1.3,
+          "scope": "body"
+        }
+      ],
+      "design_rules": [
+        {
+          "label": "QA/QC / Blanks / Ground-Truth & Uncertainty Bounds",
+          "pattern": "\\b(quality assurance|qa/qc|method blanks?|spike recovery|triplicate|ground[- ]truth|independent validation|monte carlo uncertainty|sensitivity analysis)\\b",
+          "weight": 1.5,
+          "scope": "method"
+        }
+      ],
+      "rigor_rules": [
+        {
+          "label": "Multi-Model Ensemble / Uncertainty / Spatial CV",
+          "pattern": "\\b(multi[- ]model ensemble|monte carlo|spatial cross[- ]validation|uncertainty analysis|confidence interval|nash[- ]sutcliffe|r2|rmse|bias correction)\\b",
+          "weight": 1.5,
+          "scope": "body"
+        }
+      ],
+      "limitation_rules": [
+        {
+          "label": "spatial_resolution_or_inventory_uncertainty",
+          "pattern": "\\b(spatial resolution|cloud cover|inventory uncertainty|data scarcity|emission factors?|downscaling uncertainty|short monitoring period|extrapolation)\\b",
+          "weight": 1.0,
+          "scope": "limitations"
+        }
+      ],
+      "default_method": "Environmental / Earth Observation Study",
+      "default_outcome": "Environmental / Climate / Sustainability Metric",
+      "default_validation_label": "L0: Policy Review / Commentary / Perspective"
+    }
+  ]
+}

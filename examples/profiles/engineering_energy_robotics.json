@@ -1,0 +1,158 @@
+{
+  "profiles": [
+    {
+      "profile_id": "engineering_energy_robotics",
+      "display_name": "Mechanical, Robotics, Electrical & Energy Engineering",
+      "description": "Robotics and autonomous systems, power grids & smart energy, civil/mechanical FEM & CFD, wireless communications, and hardware-in-the-loop (HIL) engineering.",
+      "domain_tags": [
+        "robotics",
+        "electrical_engineering",
+        "mechanical_engineering",
+        "energy_systems",
+        "control_engineering"
+      ],
+      "journal_group_hints": [
+        "ieee transactions on robotics",
+        "international journal of robotics research",
+        "ieee transactions on power systems",
+        "applied energy",
+        "ieee transactions on industrial electronics",
+        "ieee transactions on smart grid",
+        "ieee transactions on wireless communications",
+        "automation in construction",
+        "robotics",
+        "power systems",
+        "applied energy"
+      ],
+      "keyword_hints": [
+        "hardware-in-the-loop",
+        "finite element",
+        "computational fluid dynamics",
+        "slam",
+        "autonomous driving",
+        "microgrid",
+        "renewable energy",
+        "model predictive control",
+        "digital twin",
+        "uav",
+        "manipulator",
+        "wind turbine",
+        "fault diagnosis",
+        "prototype"
+      ],
+      "method_rules": [
+        {
+          "label": "Physical Prototype / Field Robotics / Real-World Testbed",
+          "pattern": "\\b(physical prototype|real[- ]world (?:experiments?|deployment|flight|driving|robot)|hardware testbed|field test|wind tunnel|shake table|autonomous vehicle|quadrotor|humanoid|manipulator)\\b",
+          "weight": 1.9,
+          "scope": "method"
+        },
+        {
+          "label": "Hardware-in-the-Loop (HIL) / Power Grid / Control Systems",
+          "pattern": "\\b(hardware[- ]in[- ]the[- ]loop|hil|model predictive control|mpc|microgrid|ieee \\d+[- ]bus|power flow|energy management system|state of charge|battery management|inverter)\\b",
+          "weight": 1.7,
+          "scope": "method"
+        },
+        {
+          "label": "FEM / CFD / Multi-Physics Numerical Simulation",
+          "pattern": "\\b(finite element (?:method|analysis)|fem|fea|computational fluid dynamics|cfd|ansys|comsol|abaqus|openfoam|heat transfer|structural mechanics|fluid[- ]structure interaction)\\b",
+          "weight": 1.6,
+          "scope": "method"
+        },
+        {
+          "label": "SLAM / Perception / Motion Planning & Embodied AI",
+          "pattern": "\\b(slam|lidar|visual[- ]inertial|path planning|trajectory optimization|sim[- ]to[- ]real|reinforcement learning.{0,25}robot|sensor fusion|kalman filter|embodied)\\b",
+          "weight": 1.7,
+          "scope": "method"
+        },
+        {
+          "label": "Fault Diagnosis / Digital Twin / Predictive Maintenance",
+          "pattern": "\\b(fault diagnosis|remaining useful life|rul|predictive maintenance|digital twin|condition monitoring|bearing fault|vibration signal|structural health monitoring)\\b",
+          "weight": 1.5,
+          "scope": "method"
+        },
+        {
+          "label": "Engineering Review / Survey",
+          "pattern": "\\b(review|survey|state[- ]of[- ]the[- ]art|roadmap|comprehensive overview)\\b",
+          "weight": 2.2,
+          "scope": "title"
+        }
+      ],
+      "validation_ladder": [
+        {
+          "tier": 4,
+          "label": "L4: Real-World Field Deployment / Physical Hardware Prototype & Benchmark Validation",
+          "pattern": "\\b(real[- ]world (?:experiments?|deployment|environment|flight|driving)|physical (?:robot|prototype|testbed)|field (?:trial|deployment|testing)|sim[- ]to[- ]real transfer|full[- ]scale (?:test|prototype))\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 3,
+          "label": "L3: Hardware-in-the-Loop (HIL), Lab Bench Test, or Experimental Validation of FEM/CFD",
+          "pattern": "\\b(hardware[- ]in[- ]the[- ]loop|experimental testbed|bench(?:top)? experiment|wind tunnel|validated against experimental|experimental measurements?|ieee (?:33|39|57|118)[- ]bus|kitti|nuscenes)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 2,
+          "label": "L2: High-Fidelity Multi-Physics / Gazebo / Simulink Simulation Benchmark",
+          "pattern": "\\b(gazebo|isaac gym|mujoco|carla|matlab/simulink|ansys|comsol|openfoam|mesh independence|grid convergence|simulation benchmark)\\b",
+          "scope": "method"
+        },
+        {
+          "tier": 1,
+          "label": "L1: Simplified Numerical Simulation / Conceptual Design",
+          "pattern": "\\b(numerical simulation|simplified model|proof[- ]of[- ]concept simulation|case study simulation|preliminary design)\\b",
+          "scope": "method"
+        }
+      ],
+      "outcome_rules": [
+        {
+          "label": "Control Accuracy / Tracking / Success Rate & Latency",
+          "pattern": "\\b(tracking error|rmse|success rate|control frequency|real[- ]time|latency|positioning accuracy|path length|collision[- ]free)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        },
+        {
+          "label": "Energy Efficiency / Cost / Emissions / Reliability",
+          "pattern": "\\b(energy efficiency|operating cost|carbon emissions?|thermal efficiency|power loss|voltage stability|load factor|fatigue life|stress concentration)\\b",
+          "weight": 1.3,
+          "scope": "body"
+        }
+      ],
+      "theory_rules": [
+        {
+          "label": "Control / Optimization / Continuum Physics Theory",
+          "pattern": "\\b(lyapunov stability|pontryagin|convex optimization|hamilton[- ]jacobi|navier[- ]stokes|thermodynamics|maxwell'?s? equations?|kirchhoff)\\b",
+          "weight": 1.3,
+          "scope": "body"
+        }
+      ],
+      "design_rules": [
+        {
+          "label": "Baseline Comparison / Mesh Convergence / Safety Constraints",
+          "pattern": "\\b(mesh independence|grid convergence|ablation study|compared with (?:pid|mpc|sota|baseline)|safety constraints?|control barrier function|disturbance rejection)\\b",
+          "weight": 1.5,
+          "scope": "method"
+        }
+      ],
+      "rigor_rules": [
+        {
+          "label": "Robustness / Uncertainty / Real-Time Profiling",
+          "pattern": "\\b(robustness|external disturbance|measurement noise|monte carlo|sensitivity analysis|computation time|wall[- ]clock|repeatability|error bars?)\\b",
+          "weight": 1.4,
+          "scope": "body"
+        }
+      ],
+      "limitation_rules": [
+        {
+          "label": "sim_to_real_gap_or_hardware_limit",
+          "pattern": "\\b(sim[- ]to[- ]real gap|actuator saturation|sensor noise|communication delay|computational overhead|idealized boundary conditions?|unmodeled dynamics)\\b",
+          "weight": 1.0,
+          "scope": "limitations"
+        }
+      ],
+      "default_method": "Engineering Modeling / Experimental Study",
+      "default_outcome": "System Performance / Efficiency Metric",
+      "default_validation_label": "L0: Technical Review / Conceptual Architecture"
+    }
+  ]
+}

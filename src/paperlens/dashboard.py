@@ -44,6 +44,22 @@ PROFILE_ZH: dict[str, str] = {
     "biomedicine_clinical": "生物医学与临床试验",
     "economics_causal": "经济学与因果推断",
     "materials_chemistry": "材料科学与化学储能",
+    "psychology_education": "心理学、认知科学与教育学",
+    "management_business": "管理学、商科与信息系统",
+    "engineering_energy_robotics": "机械、机器人与能源工程",
+    "environmental_climate": "环境科学、气候与遥感",
+    "law_public_policy": "法学、政治学与公共政策",
+}
+
+PROFILE_EN_EXTRA: dict[str, str] = {
+    "biomedicine_clinical": "Biomedicine & Clinical Trials",
+    "economics_causal": "Economics, Econometrics & Causal Inference",
+    "materials_chemistry": "Materials Science & Chemistry",
+    "psychology_education": "Psychology, Cognitive Science & Education",
+    "management_business": "Management, Marketing & Information Systems",
+    "engineering_energy_robotics": "Mechanical, Robotics, Electrical & Energy Engineering",
+    "environmental_climate": "Environmental Science, Climate & Sustainability",
+    "law_public_policy": "Law, Political Science & Public Policy",
 }
 
 I18N: dict[str, dict[str, str]] = {
@@ -117,7 +133,7 @@ I18N: dict[str, dict[str, str]] = {
         "kpi_ci": "Wilson 95% 置信区间 [{lo}–{hi}%]",
         "kpi_div": "方法均匀度 (Pielou J')",
         "kpi_div_sub": "归一化多样性 J' [0–1] · 香农熵 H' = {h}",
-        "chart_domains": "五大研究领域分布",
+        "chart_domains": "各研究领域文献分布",
         "chart_years": "历年发文量与开源代码演进趋势",
         "legend_all": "全部文献",
         "legend_code": "含公开代码仓库（全文检出）",
@@ -161,7 +177,9 @@ I18N: dict[str, dict[str, str]] = {
 def _profile_label(pid: str, lang: str) -> str:
     if lang == "zh":
         return PROFILE_ZH.get(pid, pid)
-    return PROFILES[pid].display_name if pid in PROFILES else pid
+    if pid in PROFILES:
+        return PROFILES[pid].display_name
+    return PROFILE_EN_EXTRA.get(pid, pid)
 
 
 def _load_browser_records(conn: sqlite3.Connection, max_rows: int = 1200) -> list[dict[str, Any]]:
@@ -465,6 +483,11 @@ def build_dashboard_html(
         "biomedicine_clinical": "#0891b2",
         "economics_causal": "#4f46e5",
         "materials_chemistry": "#ea580c",
+        "psychology_education": "#ec4899",
+        "management_business": "#0d9488",
+        "engineering_energy_robotics": "#2563eb",
+        "environmental_climate": "#16a34a",
+        "law_public_policy": "#9333ea",
     }
     domain_bars = [
         (_profile_label(pid, use_lang), st["n_total"], palette.get(pid, "#475569"))
