@@ -21,9 +21,9 @@ from .schema import (
     load_paper_text,
     now_iso,
 )
-from .sections import ParsedPaper, find_snippet, parse_document
+from .sections import ParsedPaper, find_snippet, parse_document, strip_references
 
-ANALYZER_VERSION = "0.5.0"
+ANALYZER_VERSION = "0.5.1"
 
 STRONG_CLAIM_RE = re.compile(
     r"\b(proves?|guarantees?|eliminates?|solves? (?:the|all)|optimal solution|universally|always outperforms|first to solve|definitive proof)\b",
@@ -511,6 +511,7 @@ def run_batch_analysis(
     limit: int | None = None,
     rebuild_fts: bool = True,
     fts_tokenizer: str | None = None,
+    include_fulltext_in_fts: bool = True,
 ) -> dict[str, Any]:
     """Run multi-domain analysis across the DB and store results in `paper_analyses`."""
     t0 = time.perf_counter()
@@ -632,8 +633,16 @@ def run_batch_analysis(
             dims_to_write,
         )
 
+    fts_fulltext_indexed = 0
     if rebuild_fts:
-        rebuild_fts_index(conn, fts_tokenizer=fts_tokenizer)
+        fts_res = rebuild_fts_index(
+            conn,
+            db_path=db_path,
+            fts_tokenizer=fts_tokenizer,
+            include_fulltext=include_fulltext_in_fts,
+            return_details=True,
+        )
+        fts_fulltext_indexed = int(fts_res.get("fulltext_indexed", 0))
 
     elapsed = round(time.perf_counter() - t0, 2)
     run_id = f"run_{now_iso().replace(':', '').replace('-', '')}"
@@ -659,32 +668,56 @@ def run_batch_analysis(
         "profiles": profiles_counter,
         "elapsed_seconds": elapsed,
         "fts_rebuilt": rebuild_fts,
+        "fts_fulltext_indexed": fts_fulltext_indexed,
     }
 
 
-def rebuild_fts_index(conn: sqlite3.Connection, *, fts_tokenizer: str | None = None) -> int:
-    """Rebuild the SQLite FTS5 index joining papers + paper_analyses + legacy distillations."""
+def rebuild_fts_index(
+    conn: sqlite3.Connection,
+    *,
+    db_path: str | Path | None = None,
+    fts_tokenizer: str | None = None,
+    include_fulltext: bool = True,
+    max_fulltext_chars: int = 80_000,
+    return_details: bool = False,
+) -> int | dict[str, int]:
+    """Rebuild the SQLite FTS5 index joining papers + analyses + cleaned full-text bodies.
+
+    When `include_fulltext=True` and `db_path` (or connection database path) is available,
+    cached full-text bodies (`fulltext_path`) are stripped of references and indexed into
+    `papers_fts.fulltext_body` so phrases unique to the paper body are directly searchable.
+    """
     ensure_schema(conn, with_fts=True, fts_tokenizer=fts_tokenizer)
     conn.execute("DELETE FROM papers_fts")
     has_legacy = has_table(conn, "distillations")
     has_v2 = has_table(conn, "paper_analyses")
 
+    resolved_db: Path | None = Path(db_path) if db_path else None
+    if resolved_db is None:
+        try:
+            db_list = conn.execute("PRAGMA database_list").fetchall()
+            for r in db_list:
+                if r["name"] == "main" and r["file"]:
+                    resolved_db = Path(r["file"])
+                    break
+        except Exception:
+            resolved_db = None
+    data_root = infer_data_root(resolved_db) if resolved_db is not None else None
+
     if has_v2 and has_legacy:
-        sql = """
-            INSERT INTO papers_fts (
-                paper_id, title, abstract, journal, journal_group,
-                domain_tag, subtopic_tag, method_tags, core_contribution
-            )
+        select_sql = """
             SELECT
                 p.paper_id,
-                COALESCE(p.title, ''),
-                COALESCE(p.abstract, ''),
-                COALESCE(p.journal, ''),
-                COALESCE(p.journal_group, ''),
-                COALESCE(p.domain_tag, ''),
-                COALESCE(p.subtopic_tag, ''),
-                COALESCE(pa.method_primary, '') || ' ' || COALESCE(pa.method_tags_json, '') || ' ' || COALESCE(d.method_family, ''),
-                COALESCE(d.core_contribution, '') || ' ' || COALESCE(pa.primary_outcome, '')
+                COALESCE(p.title, '') AS title,
+                COALESCE(p.abstract, '') AS abstract,
+                COALESCE(p.journal, '') AS journal,
+                COALESCE(p.journal_group, '') AS journal_group,
+                COALESCE(p.domain_tag, '') AS domain_tag,
+                COALESCE(p.subtopic_tag, '') AS subtopic_tag,
+                COALESCE(pa.method_primary, '') || ' ' || COALESCE(pa.method_tags_json, '') || ' ' || COALESCE(d.method_family, '') AS method_tags,
+                COALESCE(d.core_contribution, '') || ' ' || COALESCE(pa.primary_outcome, '') AS core_contribution,
+                p.fulltext_path,
+                p.fulltext_source
             FROM papers p
             LEFT JOIN (
                 SELECT paper_id,
@@ -697,42 +730,92 @@ def rebuild_fts_index(conn: sqlite3.Connection, *, fts_tokenizer: str | None = N
             LEFT JOIN distillations d ON p.paper_id = d.paper_id
         """
     elif has_v2:
-        sql = """
-            INSERT INTO papers_fts (
-                paper_id, title, abstract, journal, journal_group,
-                domain_tag, subtopic_tag, method_tags, core_contribution
-            )
+        select_sql = """
             SELECT
                 p.paper_id,
-                COALESCE(p.title, ''),
-                COALESCE(p.abstract, ''),
-                COALESCE(p.journal, ''),
-                COALESCE(p.journal_group, ''),
-                COALESCE(p.domain_tag, ''),
-                COALESCE(p.subtopic_tag, ''),
-                COALESCE(pa.method_primary, '') || ' ' || COALESCE(pa.method_tags_json, ''),
-                COALESCE(pa.primary_outcome, '')
+                COALESCE(p.title, '') AS title,
+                COALESCE(p.abstract, '') AS abstract,
+                COALESCE(p.journal, '') AS journal,
+                COALESCE(p.journal_group, '') AS journal_group,
+                COALESCE(p.domain_tag, '') AS domain_tag,
+                COALESCE(p.subtopic_tag, '') AS subtopic_tag,
+                COALESCE(pa.method_primary, '') || ' ' || COALESCE(pa.method_tags_json, '') AS method_tags,
+                COALESCE(pa.primary_outcome, '') AS core_contribution,
+                p.fulltext_path,
+                p.fulltext_source
             FROM papers p
-            LEFT JOIN paper_analyses pa ON p.paper_id = pa.paper_id
+            LEFT JOIN (
+                SELECT paper_id,
+                       GROUP_CONCAT(method_primary, ' ') AS method_primary,
+                       GROUP_CONCAT(method_tags_json, ' ') AS method_tags_json,
+                       GROUP_CONCAT(primary_outcome, ' ') AS primary_outcome
+                FROM paper_analyses
+                GROUP BY paper_id
+            ) pa ON p.paper_id = pa.paper_id
         """
     else:
-        sql = """
-            INSERT INTO papers_fts (
-                paper_id, title, abstract, journal, journal_group,
-                domain_tag, subtopic_tag, method_tags, core_contribution
-            )
+        select_sql = """
             SELECT
                 p.paper_id,
-                COALESCE(p.title, ''),
-                COALESCE(p.abstract, ''),
-                COALESCE(p.journal, ''),
-                COALESCE(p.journal_group, ''),
-                COALESCE(p.domain_tag, ''),
-                COALESCE(p.subtopic_tag, ''),
-                '',
-                ''
+                COALESCE(p.title, '') AS title,
+                COALESCE(p.abstract, '') AS abstract,
+                COALESCE(p.journal, '') AS journal,
+                COALESCE(p.journal_group, '') AS journal_group,
+                COALESCE(p.domain_tag, '') AS domain_tag,
+                COALESCE(p.subtopic_tag, '') AS subtopic_tag,
+                '' AS method_tags,
+                '' AS core_contribution,
+                p.fulltext_path,
+                p.fulltext_source
             FROM papers p
         """
-    conn.execute(sql)
-    count = conn.execute("SELECT COUNT(*) FROM papers_fts").fetchone()[0]
-    return int(count)
+
+    insert_sql = """
+        INSERT INTO papers_fts (
+            paper_id, title, abstract, journal, journal_group,
+            domain_tag, subtopic_tag, method_tags, core_contribution, fulltext_body
+        ) VALUES (?,?,?,?,?,?,?,?,?,?)
+    """
+    batch: list[tuple[str, ...]] = []
+    fulltext_indexed = 0
+    for r in conn.execute(select_sql):
+        ft_body = ""
+        if include_fulltext and data_root is not None and r["fulltext_path"] and (r["fulltext_source"] or "none") != "none":
+            ft_p = Path(r["fulltext_path"])
+            if not ft_p.is_absolute():
+                ft_p = data_root / ft_p
+            if ft_p.is_file():
+                try:
+                    raw_ft = ft_p.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    raw_ft = ""
+                if raw_ft.strip():
+                    cleaned = strip_references(raw_ft)
+                    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+                    if cleaned:
+                        ft_body = cleaned[:max_fulltext_chars]
+                        fulltext_indexed += 1
+        batch.append(
+            (
+                r["paper_id"],
+                r["title"],
+                r["abstract"],
+                r["journal"],
+                r["journal_group"],
+                r["domain_tag"],
+                r["subtopic_tag"],
+                r["method_tags"],
+                r["core_contribution"],
+                ft_body,
+            )
+        )
+        if len(batch) >= 250:
+            conn.executemany(insert_sql, batch)
+            batch.clear()
+    if batch:
+        conn.executemany(insert_sql, batch)
+
+    count = int(conn.execute("SELECT COUNT(*) FROM papers_fts").fetchone()[0])
+    if return_details:
+        return {"indexed_rows": count, "fulltext_indexed": fulltext_indexed}
+    return count

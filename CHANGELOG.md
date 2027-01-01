@@ -4,6 +4,23 @@ All notable changes to **PaperLens** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2027-01-01
+
+### Added
+- **Zero-Dependency Local Browser Studio (`paperlens serve`)**:
+  - New stdlib `http.server` localhost web studio (`src/paperlens/web.py`) with drag-and-drop upload for `.pdf`, `.ris`, `.bib`, `.csv`, `.json`, `.jsonl`, OpenAlex quick fetch, 1-click analysis & FTS5 rebuild, instant search with highlighted snippets, inline `--explain` provenance viewer, and 1-click offline HTML observatory view/download (EN & ZH).
+- **True PDF Full-Text FTS5 Search (`papers_fts.fulltext_body`)**:
+  - Extended `papers_fts` with a 10th indexed column `fulltext_body` (with automatic schema upgrade in `ensure_schema()`), populated by `rebuild_fts_index()` using reference-stripped cached full-text bodies.
+  - Updated `search_papers()` BM25 column weights and `snippet(papers_fts, -1, ...)` so terms appearing exclusively in the PDF body are searchable and highlighted; added `--no-fulltext-index` opt-out flag to `ingest`, `analyze`, and `rebuild-fts`.
+- **Smart Zotero/RIS + Local PDF Merging (`merged_existing`)**:
+  - Upgraded `_upsert_paper()` to match existing papers by `paper_id`, normalized DOI, or normalized title (>= 18 chars) and non-destructively backfill `fulltext_path`, `fulltext_chars`, missing abstracts, authors, journals, and DOIs instead of skipping them as duplicates.
+- **5 Additional Community Mainstream Discipline Profiles (13 Disciplines Total)**:
+  - Added `psychology_education.json`, `management_business.json`, `engineering_energy_robotics.json`, `environmental_climate.json`, and `law_public_policy.json` in `examples/profiles/` with bilingual dashboard localization and routing disambiguation.
+
+### Fixed
+- **Offline PDF Metadata Cleaning**: Filtered publisher headers (`ScienceDirect`, `Contents lists available at`, `Elsevier`, `Springer`), web download notices, URLs, emails, and `arXiv:` stamps from page-1 title/author extraction (`_clean_pdf_metadata`).
+- **Documentation & Examples**: Fixed broken `paperlens explain` DOI example in `README.md` / `README_ZH.md` to reference an existing paper in `data/sample_db.sqlite` (`doi:10.1038/s41586-025-09422-z`), generalized search examples, and clarified automated scores as traceable screening indicators plus prior-tagged vs zero-prior evaluation boundaries.
+
 ## [0.5.0] - 2027-01-01
 
 ### Added

@@ -16,7 +16,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
-from .schema import get_fts_tokenizer, has_table
+from .schema import fts_has_fulltext_column, get_fts_tokenizer, has_table
 
 STOPWORDS = {
     "the", "and", "for", "that", "with", "this", "from", "are", "was", "were", "have", "has",
@@ -162,6 +162,12 @@ def search_papers(
             fts_expr = sanitize_fts_query(query)
 
     if use_fts:
+        has_ft_col = fts_has_fulltext_column(conn)
+        bm25_weights = (
+            "0.0, 6.0, 2.5, 1.5, 1.2, 1.2, 1.5, 2.0, 1.5, 1.0"
+            if has_ft_col
+            else "0.0, 6.0, 2.5, 1.5, 1.2, 1.2, 1.5, 2.0, 1.5"
+        )
         sql = f"""
             SELECT p.paper_id, p.year, p.journal, p.journal_group, p.domain_tag,
                    p.title, p.doi, p.cited_by_count, p.fulltext_source,
@@ -169,8 +175,8 @@ def search_papers(
                    {meth_col} AS method_primary,
                    {tier_col} AS validation_tier,
                    {os_col} AS open_science_tier,
-                   -bm25(papers_fts, 0.0, 6.0, 2.5, 1.5, 1.2, 1.2, 1.5, 2.0, 1.5) AS score,
-                   snippet(papers_fts, 2, '[', ']', '...', 18) AS snip
+                   -bm25(papers_fts, {bm25_weights}) AS score,
+                   snippet(papers_fts, -1, '[', ']', '...', 18) AS snip
             FROM papers_fts
             JOIN papers p ON papers_fts.paper_id = p.paper_id
             {analysis_join}
@@ -188,13 +194,24 @@ def search_papers(
             use_fts = False
 
     if not use_fts:
+        has_fts_tbl = has_table(conn, "papers_fts")
+        has_ft_col = has_fts_tbl and fts_has_fulltext_column(conn)
+        ft_join = "LEFT JOIN papers_fts pf ON pf.paper_id = p.paper_id" if has_ft_col else ""
         if query.strip():
             like = f"%{query.strip()}%"
-            where.append(
-                "(lower(p.title) LIKE lower(?) OR lower(COALESCE(p.abstract,'')) LIKE lower(?) "
-                "OR lower(COALESCE(p.subtopic_tag,'')) LIKE lower(?))"
-            )
-            params.extend([like, like, like])
+            if has_ft_col:
+                where.append(
+                    "(lower(p.title) LIKE lower(?) OR lower(COALESCE(p.abstract,'')) LIKE lower(?) "
+                    "OR lower(COALESCE(p.subtopic_tag,'')) LIKE lower(?) "
+                    "OR lower(COALESCE(pf.fulltext_body,'')) LIKE lower(?))"
+                )
+                params.extend([like, like, like, like])
+            else:
+                where.append(
+                    "(lower(p.title) LIKE lower(?) OR lower(COALESCE(p.abstract,'')) LIKE lower(?) "
+                    "OR lower(COALESCE(p.subtopic_tag,'')) LIKE lower(?))"
+                )
+                params.extend([like, like, like])
         sql = f"""
             SELECT p.paper_id, p.year, p.journal, p.journal_group, p.domain_tag,
                    p.title, p.doi, p.cited_by_count, p.fulltext_source,
@@ -205,6 +222,7 @@ def search_papers(
                    CAST(COALESCE(p.cited_by_count, 0) AS REAL) AS score,
                    substr(COALESCE(p.abstract, ''), 1, 180) AS snip
             FROM papers p
+            {ft_join}
             {analysis_join}
         """
         if where:

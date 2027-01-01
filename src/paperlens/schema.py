@@ -192,12 +192,19 @@ CREATE VIRTUAL TABLE IF NOT EXISTS papers_fts USING fts5(
     subtopic_tag,
     method_tags,
     core_contribution,
+    fulltext_body,
     tokenize='{tokenizer}'
 );
 """
 
 
 FTS_SCHEMA_SQL = _fts_schema_sql("porter unicode61")
+
+
+def fts_has_fulltext_column(conn: sqlite3.Connection) -> bool:
+    if not has_table(conn, "papers_fts"):
+        return False
+    return "fulltext_body" in table_columns(conn, "papers_fts")
 
 
 def now_iso() -> str:
@@ -258,13 +265,15 @@ def ensure_schema(
     conn.executescript(BASE_SCHEMA_SQL)
     conn.executescript(EXTENSION_SCHEMA_SQL)
     if with_fts:
-        if fts_tokenizer is not None:
-            resolved = resolve_fts_tokenizer(fts_tokenizer)
-            if has_table(conn, "papers_fts") and get_fts_tokenizer(conn) != resolved:
+        target_tok = resolve_fts_tokenizer(fts_tokenizer) if fts_tokenizer is not None else None
+        if has_table(conn, "papers_fts"):
+            cur_tok = get_fts_tokenizer(conn)
+            needs_drop = (target_tok is not None and cur_tok != target_tok) or (not fts_has_fulltext_column(conn))
+            if needs_drop:
                 conn.execute("DROP TABLE IF EXISTS papers_fts")
-            conn.executescript(_fts_schema_sql(resolved))
+                conn.executescript(_fts_schema_sql(target_tok or cur_tok))
         else:
-            conn.executescript(FTS_SCHEMA_SQL)
+            conn.executescript(_fts_schema_sql(target_tok or "porter unicode61"))
     conn.commit()
 
 

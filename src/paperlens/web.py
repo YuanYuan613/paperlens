@@ -1,0 +1,937 @@
+"""Zero-dependency local browser studio for PaperLens (`paperlens serve`).
+
+Runs a lightweight localhost-only HTTP server using Python's built-in `http.server`
+(zero third-party web framework required) so non-CLI researchers can:
+  - Drag & drop local `.pdf`, `.ris`, `.bib`, `.csv`, `.json`, `.jsonl` files
+  - Fetch open metadata directly from OpenAlex by keyword
+  - Run 1-click multi-domain analysis + 6D scoring + full-text FTS5 indexing (English or CJK)
+  - Search titles, abstracts, and PDF full-text bodies in real time with highlighted snippets
+  - Trace rule provenance (`explain`) for any paper right in the browser
+  - Open or download the full offline interactive HTML Research Observatory (`en` / `zh`)
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import mimetypes
+import re
+import threading
+import urllib.parse
+import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .analyzer import explain_paper, rebuild_fts_index, run_batch_analysis
+from .dashboard import build_dashboard_html
+from .ingest import (
+    _extract_pdf_metadata_and_text,
+    _fetch_crossref_by_doi,
+    _upsert_paper,
+    ingest_file,
+    ingest_openalex,
+)
+from .profiles import PROFILES, register_profile_overrides
+from .retrieval import search_papers
+from .schema import connect, ensure_schema, get_fts_tokenizer, infer_data_root
+
+SUPPORTED_UPLOAD_EXTS = {".pdf", ".ris", ".bib", ".csv", ".json", ".jsonl"}
+
+
+def _safe_filename(name: str) -> str:
+    base = Path(name or "upload.bin").name
+    cleaned = re.sub(r"[^A-Za-z0-9._\-\u4e00-\u9fff]+", "_", base).strip("._")
+    return cleaned or "upload.bin"
+
+
+def _ingest_uploaded_files(
+    db_path: Path,
+    files: list[dict[str, Any]],
+    *,
+    crossref_enrich: bool = False,
+    domain_tag: str = "",
+    fts_tokenizer: str | None = None,
+) -> dict[str, Any]:
+    """Save uploaded base64 files into workspace and ingest them into SQLite."""
+    data_root = infer_data_root(db_path)
+    upload_dir = data_root / "web_uploads"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir = data_root / "raw_fulltext" / "pdf_ingest"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    conn = connect(db_path, readonly=False)
+    try:
+        ensure_schema(conn, with_fts=True, fts_tokenizer=fts_tokenizer)
+        total_inserted = 0
+        total_merged = 0
+        total_skipped = 0
+        processed: list[dict[str, Any]] = []
+        errors: list[dict[str, str]] = []
+
+        for item in files:
+            raw_name = str(item.get("name") or "upload")
+            safe_name = _safe_filename(raw_name)
+            ext = Path(safe_name).suffix.lower()
+            if ext not in SUPPORTED_UPLOAD_EXTS:
+                errors.append({"file": raw_name, "error": f"Unsupported extension: {ext}"})
+                continue
+            b64 = str(item.get("content_base64") or "")
+            if "," in b64 and b64.startswith("data:"):
+                b64 = b64.split(",", 1)[1]
+            try:
+                blob = base64.b64decode(b64)
+            except Exception as exc:
+                errors.append({"file": raw_name, "error": f"Invalid base64 payload: {exc}"})
+                continue
+
+            saved_path = upload_dir / safe_name
+            saved_path.write_bytes(blob)
+
+            try:
+                if ext == ".pdf":
+                    fulltext, title, authors, abstract, doi = _extract_pdf_metadata_and_text(saved_path)
+                    if doi:
+                        pid = f"doi:{doi}"
+                    else:
+                        digest_src = f"{saved_path.stem.lower()}::{fulltext[:4000]}".encode("utf-8", errors="ignore")
+                        pid = f"pdf:{hashlib.sha1(digest_src).hexdigest()[:12]}"
+
+                    cr_meta: dict[str, Any] = {}
+                    if crossref_enrich and doi:
+                        fetched = _fetch_crossref_by_doi(doi)
+                        if fetched:
+                            cr_meta = fetched
+
+                    final_title = cr_meta.get("title") or title
+                    final_authors = cr_meta.get("authors") or authors
+                    final_abstract = cr_meta.get("abstract") or abstract
+                    final_journal = cr_meta.get("journal") or ""
+                    final_year = cr_meta.get("year")
+                    if not final_year:
+                        ym = re.search(r"\b(19\d{2}|20\d{2})\b", saved_path.stem)
+                        if ym:
+                            final_year = int(ym.group(1))
+
+                    safe_slug = hashlib.sha1(pid.encode("utf-8")).hexdigest()[:16]
+                    txt_file = cache_dir / f"{safe_slug}.txt"
+                    if fulltext:
+                        txt_file.write_text(fulltext, encoding="utf-8")
+                        rel_path = str(txt_file.relative_to(data_root)).replace("\\", "/")
+                        ft_source = "local_pdf"
+                        ft_chars = len(fulltext)
+                    else:
+                        rel_path = None
+                        ft_source = "none"
+                        ft_chars = 0
+
+                    status = _upsert_paper(
+                        conn,
+                        {
+                            "paper_id": pid,
+                            "doi": doi,
+                            "title": final_title,
+                            "authors": final_authors,
+                            "year": final_year,
+                            "journal": final_journal,
+                            "journal_group": final_journal or "Local PDF Import",
+                            "issn": cr_meta.get("issn"),
+                            "domain_tag": domain_tag,
+                            "cited_by_count": cr_meta.get("cited_by_count", 0),
+                            "oa_url": cr_meta.get("oa_url"),
+                            "pdf_url": str(saved_path),
+                            "abstract": final_abstract,
+                            "fulltext_source": ft_source,
+                            "fulltext_path": rel_path,
+                            "fulltext_chars": ft_chars,
+                        },
+                    )
+                    conn.commit()
+                    ins = 1 if status == "inserted" else 0
+                    mrg = 1 if status == "merged" else 0
+                    skp = 1 if status == "skipped" else 0
+                    total_inserted += ins
+                    total_merged += mrg
+                    total_skipped += skp
+                    processed.append(
+                        {
+                            "file": raw_name,
+                            "type": "pdf",
+                            "status": status,
+                            "title": final_title,
+                            "doi": doi,
+                            "fulltext_chars": ft_chars,
+                        }
+                    )
+                else:
+                    res = ingest_file(conn, saved_path, domain_tag=domain_tag)
+                    ins = int(res.get("inserted", 0))
+                    mrg = int(res.get("merged_existing", 0))
+                    skp = int(res.get("skipped_duplicates", 0))
+                    total_inserted += ins
+                    total_merged += mrg
+                    total_skipped += skp
+                    processed.append(
+                        {
+                            "file": raw_name,
+                            "type": ext.lstrip("."),
+                            "inserted": ins,
+                            "merged_existing": mrg,
+                            "skipped_duplicates": skp,
+                        }
+                    )
+            except Exception as exc:
+                errors.append({"file": raw_name, "error": str(exc)})
+
+        return {
+            "inserted": total_inserted,
+            "merged_existing": total_merged,
+            "skipped_duplicates": total_skipped,
+            "processed": processed,
+            "errors": errors,
+        }
+    finally:
+        conn.close()
+
+
+def _corpus_status(db_path: Path) -> dict[str, Any]:
+    conn = connect(db_path, readonly=False)
+    try:
+        ensure_schema(conn, with_fts=True)
+        total = int(conn.execute("SELECT COUNT(*) FROM papers").fetchone()[0])
+        fulltext = int(
+            conn.execute("SELECT COUNT(*) FROM papers WHERE fulltext_source IS NOT NULL AND fulltext_source != 'none'").fetchone()[0]
+        )
+        analyzed = int(conn.execute("SELECT COUNT(DISTINCT paper_id) FROM paper_analyses").fetchone()[0])
+        fts_rows = int(conn.execute("SELECT COUNT(*) FROM papers_fts").fetchone()[0])
+        tok = get_fts_tokenizer(conn)
+        profiles_rows = conn.execute(
+            "SELECT profile_id, COUNT(*) AS n FROM paper_analyses GROUP BY profile_id ORDER BY n DESC"
+        ).fetchall()
+        try:
+            import pypdf  # noqa: F401
+            pdf_ready = True
+        except ImportError:
+            pdf_ready = False
+
+        return {
+            "version": __version__,
+            "db_path": str(db_path.resolve()),
+            "total_papers": total,
+            "fulltext_papers": fulltext,
+            "analyzed_papers": analyzed,
+            "fts_indexed_rows": fts_rows,
+            "fts_tokenizer": tok,
+            "pdf_support": pdf_ready,
+            "profile_counts": {r["profile_id"]: int(r["n"]) for r in profiles_rows},
+            "available_profiles": [
+                {"id": pid, "name": prof.display_name} for pid, prof in PROFILES.items()
+            ],
+        }
+    finally:
+        conn.close()
+
+
+def _studio_html(default_lang: str = "zh") -> str:
+    lang = "en" if default_lang == "en" else "zh"
+    return f"""<!DOCTYPE html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PaperLens Local Studio · v{__version__}</title>
+<style>
+:root {{
+  --bg: #0b1120;
+  --surface: #111a2e;
+  --surface-2: #17233d;
+  --border: #243454;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --accent: #38bdf8;
+  --accent-2: #818cf8;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --err: #fb7185;
+}}
+* {{ box-sizing: border-box; }}
+body {{
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: radial-gradient(circle at top right, #162447 0%, var(--bg) 52%);
+  color: var(--text);
+  min-height: 100vh;
+}}
+header {{
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 16px 28px; border-bottom: 1px solid var(--border);
+  background: rgba(11, 17, 32, 0.85); backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 10;
+}}
+.brand {{ display: flex; align-items: center; gap: 12px; }}
+.logo {{
+  width: 34px; height: 34px; border-radius: 9px;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  display: grid; place-items: center; font-weight: 800; color: #0b1120; font-size: 16px;
+}}
+.brand h1 {{ margin: 0; font-size: 18px; letter-spacing: 0.2px; }}
+.brand span {{ font-size: 12px; color: var(--muted); }}
+.hdr-actions {{ display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }}
+button, select, input {{
+  font: inherit; color: var(--text);
+}}
+.btn {{
+  padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface-2); cursor: pointer; font-weight: 600; font-size: 13px;
+  transition: transform 0.08s, border-color 0.15s, background 0.15s;
+}}
+.btn:hover {{ border-color: var(--accent); background: #1d2d50; }}
+.btn:active {{ transform: translateY(1px); }}
+.btn.primary {{
+  background: linear-gradient(135deg, #0284c7, #4f46e5); border-color: transparent; color: #fff;
+}}
+.btn.primary:hover {{ filter: brightness(1.08); }}
+.btn:disabled {{ opacity: 0.5; cursor: not-allowed; }}
+.container {{ max-width: 1260px; margin: 0 auto; padding: 24px 22px 48px; }}
+.kpi-grid {{
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 20px;
+}}
+.kpi {{
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+}}
+.kpi .label {{ font-size: 12px; color: var(--muted); margin-bottom: 4px; }}
+.kpi .val {{ font-size: 26px; font-weight: 800; color: var(--accent); }}
+.kpi .sub {{ font-size: 11px; color: var(--muted); margin-top: 4px; word-break: break-all; }}
+.grid-2 {{
+  display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 18px; margin-bottom: 20px;
+}}
+@media (max-width: 920px) {{ .grid-2 {{ grid-template-columns: 1fr; }} }}
+.card {{
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px;
+}}
+.card h2 {{ margin: 0 0 12px; font-size: 15px; display: flex; align-items: center; justify-content: space-between; }}
+.dropzone {{
+  border: 2px dashed #334e7d; border-radius: 12px; padding: 26px 18px; text-align: center;
+  background: rgba(56, 189, 248, 0.04); cursor: pointer; transition: border-color 0.15s, background 0.15s;
+}}
+.dropzone.dragover {{ border-color: var(--accent); background: rgba(56, 189, 248, 0.12); }}
+.dropzone p {{ margin: 6px 0; color: var(--muted); font-size: 13px; }}
+.dropzone strong {{ color: var(--text); font-size: 14px; }}
+.row {{ display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }}
+.row input[type="text"], .row input[type="number"], .row select {{
+  background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 11px; font-size: 13px; outline: none;
+}}
+.row input[type="text"] {{ flex: 1; min-width: 180px; }}
+.row input:focus, .row select:focus {{ border-color: var(--accent); }}
+label.chk {{ display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); cursor: pointer; }}
+.log {{
+  margin-top: 12px; background: #070c17; border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px; color: #cbd5e1; max-height: 150px; overflow: auto; white-space: pre-wrap;
+}}
+.results {{ display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }}
+.hit {{
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+}}
+.hit-top {{ display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }}
+.hit-title {{ font-weight: 700; font-size: 14px; color: #f8fafc; }}
+.badges {{ display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }}
+.badge {{
+  font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.7); color: #cbd5e1;
+}}
+.badge.ft {{ border-color: rgba(52, 211, 153, 0.45); color: var(--ok); }}
+.badge.tier {{ border-color: rgba(56, 189, 248, 0.45); color: var(--accent); }}
+.snip {{ font-size: 12.5px; color: var(--muted); line-height: 1.5; }}
+.snip mark {{ background: rgba(251, 191, 36, 0.25); color: #fde68a; padding: 0 3px; border-radius: 3px; }}
+.modal-bg {{
+  position: fixed; inset: 0; background: rgba(2, 6, 23, 0.75); display: none;
+  place-items: center; padding: 20px; z-index: 40;
+}}
+.modal-bg.open {{ display: grid; }}
+.modal {{
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  max-width: 780px; width: 100%; max-height: 85vh; overflow: auto; padding: 20px 22px;
+}}
+.modal pre {{
+  background: #070c17; padding: 12px; border-radius: 10px; overflow: auto; font-size: 12px; line-height: 1.5;
+}}
+.pill-ok {{ color: var(--ok); font-size: 12px; }}
+.pill-warn {{ color: var(--warn); font-size: 12px; }}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">PL</div>
+    <div>
+      <h1>PaperLens Local Studio</h1>
+      <span id="dbPathLabel">100% Local · Zero-Dependency · v{__version__}</span>
+    </div>
+  </div>
+  <div class="hdr-actions">
+    <button class="btn" id="langToggle" onclick="toggleLang()">EN / 中文</button>
+    <a class="btn primary" id="dashBtn" href="/dashboard?lang={lang}" target="_blank" style="text-decoration:none">📊 打开完整离线交互看板</a>
+  </div>
+</header>
+
+<div class="container">
+  <div class="kpi-grid">
+    <div class="kpi"><div class="label" data-i18n="kpi_total">文献总数</div><div class="val" id="kTotal">-</div><div class="sub" id="kDb">-</div></div>
+    <div class="kpi"><div class="label" data-i18n="kpi_ft">含 PDF 全文</div><div class="val" id="kFt">-</div><div class="sub" id="kPdfState">-</div></div>
+    <div class="kpi"><div class="label" data-i18n="kpi_an">已完成分析</div><div class="val" id="kAn">-</div><div class="sub" id="kProf">-</div></div>
+    <div class="kpi"><div class="label" data-i18n="kpi_fts">全文检索索引</div><div class="val" id="kFts">-</div><div class="sub" id="kTok">-</div></div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h2><span data-i18n="upload_hdr">1. 拖拽导入文献（Zotero .ris / .bib / .csv / 本地 .pdf）</span></h2>
+      <div class="dropzone" id="dropzone">
+        <strong data-i18n="drop_main">把 .pdf / .ris / .bib / .csv 文件拖到这里，或点击选择</strong>
+        <p data-i18n="drop_sub">同 DOI 或同标题的 Zotero 题录 + PDF 会自动智能合并补全全文，不会重复建档</p>
+        <input type="file" id="fileInput" multiple accept=".pdf,.ris,.bib,.csv,.json,.jsonl" style="display:none" />
+      </div>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="chkCrossref" /> <span data-i18n="chk_cr">PDF 联网补全 Crossref 题录</span></label>
+        <label class="chk"><input type="checkbox" id="chkAutoAnalyze" checked /> <span data-i18n="chk_auto">导入后自动分析 + 建全文索引</span></label>
+      </div>
+      <div class="row">
+        <input type="text" id="oaQuery" placeholder="或者直接从 OpenAlex 拉取关键词文献，例如：hospital evacuation" />
+        <input type="number" id="oaMax" value="25" min="5" max="200" style="width:82px" />
+        <button class="btn" id="oaBtn" onclick="fetchOpenAlex()" data-i18n="btn_oa">OpenAlex 拉取</button>
+      </div>
+      <div class="log" id="ingestLog">Ready. 100% local SQLite engine — no cloud upload, no LLM token cost.</div>
+    </div>
+
+    <div class="card">
+      <h2><span data-i18n="analyze_hdr">2. 一键分析、六维筛查指标与全文 FTS5 索引</span></h2>
+      <div class="row">
+        <select id="tokSelect">
+          <option value="trigram">trigram（中英文 / CJK 全文检索推荐）</option>
+          <option value="porter">porter（英文词干检索）</option>
+        </select>
+        <select id="profileSelect">
+          <option value="">自动识别学科画像（Auto Route）</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="chkIncludeFt" checked /> <span data-i18n="chk_ft_idx">将 PDF 正文写入 FTS5 全文检索索引（自动剔除 References）</span></label>
+      </div>
+      <div class="row">
+        <button class="btn primary" id="anBtn" onclick="runAnalyze()" data-i18n="btn_an">⚡ 一键分析全库并刷新索引</button>
+        <button class="btn" onclick="openDashboard()" data-i18n="btn_dash">📊 查看交互看板</button>
+        <button class="btn" onclick="downloadDashboard()" data-i18n="btn_dl">⬇️ 下载单文件离线 HTML</button>
+      </div>
+      <p style="font-size:12px;color:var(--muted);line-height:1.55;margin-top:12px" data-i18n="method_note">
+        注：自动生成的验证等级（L0–L4）与 6 维评分是可追溯的辅助筛查与待核验指标，每条结果均可点击“规则溯源”查看原文证据片段，并支持人工覆盖（manual &gt; auto）。
+      </p>
+      <div class="log" id="analyzeLog">Waiting for action...</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>
+      <span data-i18n="search_hdr">3. 毫秒级全文检索（标题 + 摘要 + PDF 正文）</span>
+      <span id="searchCount" style="font-size:12px;color:var(--muted)"></span>
+    </h2>
+    <div class="row">
+      <input type="text" id="qInput" placeholder="输入英文或中文关键词（含 PDF 正文独有术语）回车检索..." onkeydown="if(event.key==='Enter') runSearch()" />
+      <label class="chk"><input type="checkbox" id="chkFtOnly" onchange="runSearch()" /> <span data-i18n="chk_ft_only">仅含全文</span></label>
+      <label class="chk"><input type="checkbox" id="chkCodeOnly" onchange="runSearch()" /> <span data-i18n="chk_code_only">仅开源代码</span></label>
+      <button class="btn primary" onclick="runSearch()" data-i18n="btn_search">🔍 检索</button>
+    </div>
+    <div class="results" id="results"></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modalBg" onclick="if(event.target===this) closeModal()">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <strong id="modalTitle">Rule Provenance (--explain)</strong>
+      <button class="btn" onclick="closeModal()">✕</button>
+    </div>
+    <pre id="modalBody"></pre>
+  </div>
+</div>
+
+<script>
+let LANG = "{lang}";
+const I18N = {{
+  zh: {{
+    kpi_total: "文献总数", kpi_ft: "含 PDF 全文", kpi_an: "已完成分析", kpi_fts: "FTS5 检索索引",
+    upload_hdr: "1. 拖拽导入文献（Zotero .ris / .bib / .csv / 本地 .pdf）",
+    drop_main: "把 .pdf / .ris / .bib / .csv 文件拖到这里，或点击选择",
+    drop_sub: "同 DOI 或同标题的 Zotero 题录 + PDF 会自动智能合并补全全文，不会重复建档",
+    chk_cr: "PDF 联网补全 Crossref 题录", chk_auto: "导入后自动分析 + 建全文索引",
+    btn_oa: "OpenAlex 拉取", analyze_hdr: "2. 一键分析、六维筛查指标与全文 FTS5 索引",
+    chk_ft_idx: "将 PDF 正文写入 FTS5 全文检索索引（自动剔除 References）",
+    btn_an: "⚡ 一键分析全库并刷新索引", btn_dash: "📊 查看交互看板", btn_dl: "⬇️ 下载单文件离线 HTML",
+    method_note: "注：自动生成的验证等级（L0–L4）与 6 维评分是可追溯的辅助筛查与待核验指标，每条结果均可点击“规则溯源”查看原文证据片段，并支持人工覆盖（manual > auto）。",
+    search_hdr: "3. 毫秒级全文检索（标题 + 摘要 + PDF 正文）",
+    chk_ft_only: "仅含全文", chk_code_only: "仅开源代码", btn_search: "🔍 检索",
+    dash_btn: "📊 打开完整离线交互看板", explain_btn: "规则溯源",
+  }},
+  en: {{
+    kpi_total: "Total Papers", kpi_ft: "With PDF Fulltext", kpi_an: "Analyzed Papers", kpi_fts: "FTS5 Indexed Rows",
+    upload_hdr: "1. Drag & Drop Ingestion (Zotero .ris / .bib / .csv / Local .pdf)",
+    drop_main: "Drop .pdf / .ris / .bib / .csv files here, or click to browse",
+    drop_sub: "Matching DOI or title automatically merges local PDFs into existing Zotero/RIS records without duplicates",
+    chk_cr: "Enrich PDFs via Crossref API", chk_auto: "Auto-analyze & index after upload",
+    btn_oa: "Fetch OpenAlex", analyze_hdr: "2. One-Click Analysis, 6D Screening Indicators & Full-Text FTS5",
+    chk_ft_idx: "Index cleaned PDF full-text body into FTS5 (references stripped)",
+    btn_an: "⚡ Analyze Corpus & Rebuild FTS5", btn_dash: "📊 Open Observatory", btn_dl: "⬇️ Download Offline HTML",
+    method_note: "Note: Automated validation tiers (L0–L4) and 6D scores are traceable screening indicators for human review. Click 'Explain' on any hit to inspect exact matched rules and text snippets.",
+    search_hdr: "3. Instant Full-Text Search (Title + Abstract + PDF Body)",
+    chk_ft_only: "Fulltext only", chk_code_only: "Open-code only", btn_search: "🔍 Search",
+    dash_btn: "📊 Open Full Offline Dashboard", explain_btn: "Explain",
+  }}
+}};
+
+function applyLang() {{
+  const dict = I18N[LANG] || I18N.zh;
+  document.querySelectorAll("[data-i18n]").forEach(el => {{
+    const k = el.getAttribute("data-i18n");
+    if (dict[k]) el.textContent = dict[k];
+  }});
+  const db = document.getElementById("dashBtn");
+  db.href = "/dashboard?lang=" + LANG;
+  db.textContent = dict.dash_btn;
+}}
+function toggleLang() {{
+  LANG = LANG === "zh" ? "en" : "zh";
+  applyLang();
+  runSearch();
+}}
+function escHtml(s) {{
+  return String(s || "").replace(/[&<>"]/g, c => ({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}})[c]);
+}}
+function formatSnippet(s) {{
+  return escHtml(s || "").replace(/\\[([^\\]]+)\\]/g, "<mark>$1</mark>");
+}}
+
+async function refreshStatus() {{
+  const r = await fetch("/api/status");
+  const d = await r.json();
+  document.getElementById("kTotal").textContent = d.total_papers;
+  document.getElementById("kDb").textContent = d.db_path.split(/[\\\\/]/).slice(-2).join("/");
+  document.getElementById("kFt").textContent = d.fulltext_papers;
+  document.getElementById("kPdfState").innerHTML = d.pdf_support
+    ? '<span class="pill-ok">pypdf ready</span>'
+    : '<span class="pill-warn">install paperlens[pdf] for PDF</span>';
+  document.getElementById("kAn").textContent = d.analyzed_papers;
+  document.getElementById("kProf").textContent = Object.keys(d.profile_counts || {{}}).length + " active profiles";
+  document.getElementById("kFts").textContent = d.fts_indexed_rows;
+  document.getElementById("kTok").textContent = "tokenizer: " + d.fts_tokenizer;
+  document.getElementById("dbPathLabel").textContent = "Local DB: " + d.db_path + " · v" + d.version;
+
+  const sel = document.getElementById("profileSelect");
+  if (sel.options.length <= 1 && d.available_profiles) {{
+    d.available_profiles.forEach(p => {{
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = p.id + " — " + p.name;
+      sel.appendChild(opt);
+    }});
+  }}
+}}
+
+const dz = document.getElementById("dropzone");
+const fi = document.getElementById("fileInput");
+dz.addEventListener("click", () => fi.click());
+dz.addEventListener("dragover", e => {{ e.preventDefault(); dz.classList.add("dragover"); }});
+dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+dz.addEventListener("drop", e => {{
+  e.preventDefault(); dz.classList.remove("dragover");
+  if (e.dataTransfer.files && e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files);
+}});
+fi.addEventListener("change", () => {{ if (fi.files.length) uploadFiles(fi.files); fi.value = ""; }});
+
+function readAsBase64(file) {{
+  return new Promise((resolve, reject) => {{
+    const fr = new FileReader();
+    fr.onload = () => resolve(fr.result);
+    fr.onerror = reject;
+    fr.readAsDataURL(file);
+  }});
+}}
+
+async function uploadFiles(fileList) {{
+  const log = document.getElementById("ingestLog");
+  log.textContent = "Uploading & ingesting " + fileList.length + " file(s)...";
+  const payloadFiles = [];
+  for (const f of fileList) {{
+    const b64 = await readAsBase64(f);
+    payloadFiles.push({{ name: f.name, content_base64: b64 }});
+  }}
+  const res = await fetch("/api/upload", {{
+    method: "POST",
+    headers: {{ "Content-Type": "application/json" }},
+    body: JSON.stringify({{
+      files: payloadFiles,
+      crossref_enrich: document.getElementById("chkCrossref").checked,
+      fts_tokenizer: document.getElementById("tokSelect").value,
+    }})
+  }});
+  const data = await res.json();
+  log.textContent = JSON.stringify(data, null, 2);
+  await refreshStatus();
+  if (document.getElementById("chkAutoAnalyze").checked && ((data.inserted || 0) + (data.merged_existing || 0) > 0)) {{
+    await runAnalyze();
+  }} else {{
+    await runSearch();
+  }}
+}}
+
+async function fetchOpenAlex() {{
+  const q = document.getElementById("oaQuery").value.trim();
+  if (!q) return;
+  const log = document.getElementById("ingestLog");
+  const btn = document.getElementById("oaBtn");
+  btn.disabled = true;
+  log.textContent = "Fetching OpenAlex records for: " + q + " ...";
+  try {{
+    const res = await fetch("/api/openalex", {{
+      method: "POST",
+      headers: {{ "Content-Type": "application/json" }},
+      body: JSON.stringify({{ query: q, max_records: Number(document.getElementById("oaMax").value) || 25 }})
+    }});
+    const data = await res.json();
+    log.textContent = JSON.stringify(data, null, 2);
+    await refreshStatus();
+    if (document.getElementById("chkAutoAnalyze").checked && ((data.inserted || 0) + (data.merged_existing || 0) > 0)) {{
+      await runAnalyze();
+    }}
+  }} finally {{
+    btn.disabled = false;
+  }}
+}}
+
+async function runAnalyze() {{
+  const btn = document.getElementById("anBtn");
+  const log = document.getElementById("analyzeLog");
+  btn.disabled = true;
+  log.textContent = "Running multi-domain analysis & building FTS5 index...";
+  try {{
+    const res = await fetch("/api/analyze", {{
+      method: "POST",
+      headers: {{ "Content-Type": "application/json" }},
+      body: JSON.stringify({{
+        fts_tokenizer: document.getElementById("tokSelect").value,
+        profile: document.getElementById("profileSelect").value || null,
+        include_fulltext: document.getElementById("chkIncludeFt").checked,
+      }})
+    }});
+    const data = await res.json();
+    log.textContent = JSON.stringify(data, null, 2);
+    await refreshStatus();
+    await runSearch();
+  }} finally {{
+    btn.disabled = false;
+  }}
+}}
+
+async function runSearch() {{
+  const q = document.getElementById("qInput").value.trim();
+  const ft = document.getElementById("chkFtOnly").checked ? "1" : "0";
+  const code = document.getElementById("chkCodeOnly").checked ? "1" : "0";
+  const url = "/api/search?q=" + encodeURIComponent(q) + "&fulltext=" + ft + "&code_only=" + code + "&limit=25";
+  const r = await fetch(url);
+  const data = await r.json();
+  const box = document.getElementById("results");
+  document.getElementById("searchCount").textContent = (data.hits || []).length + " results";
+  const dict = I18N[LANG] || I18N.zh;
+  if (!data.hits || !data.hits.length) {{
+    box.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:10px 2px">No matching papers yet. Upload files or broaden your query.</div>';
+    return;
+  }}
+  box.innerHTML = data.hits.map(h => `
+    <div class="hit">
+      <div class="hit-top">
+        <div class="hit-title">${{escHtml(h.title)}}</div>
+        <button class="btn" style="padding:4px 10px;font-size:12px" onclick="explainHit('${{encodeURIComponent(h.paper_id)}}')">${{dict.explain_btn}}</button>
+      </div>
+      <div class="badges">
+        <span class="badge">${{h.year || "----"}}</span>
+        <span class="badge">${{escHtml(h.journal || "Unknown Venue")}}</span>
+        ${{h.profile ? `<span class="badge">${{escHtml(h.profile)}}</span>` : ""}}
+        ${{h.tier !== null && h.tier !== undefined ? `<span class="badge tier">L${{h.tier}}</span>` : ""}}
+        ${{h.method ? `<span class="badge">${{escHtml(h.method)}}</span>` : ""}}
+        ${{h.fulltext ? `<span class="badge ft">Full-Text</span>` : `<span class="badge">Abstract</span>`}}
+        <span class="badge">Cites: ${{h.citations || 0}}</span>
+      </div>
+      ${{h.snippet ? `<div class="snip">${{formatSnippet(h.snippet)}}</div>` : ""}}
+    </div>
+  `).join("");
+}}
+
+async function explainHit(encodedId) {{
+  const r = await fetch("/api/explain?paper_id=" + encodedId);
+  const d = await r.json();
+  document.getElementById("modalTitle").textContent = "Rule Provenance: " + (d.title || decodeURIComponent(encodedId));
+  document.getElementById("modalBody").textContent = JSON.stringify(d, null, 2);
+  document.getElementById("modalBg").classList.add("open");
+}}
+function closeModal() {{ document.getElementById("modalBg").classList.remove("open"); }}
+function openDashboard() {{ window.open("/dashboard?lang=" + LANG, "_blank"); }}
+function downloadDashboard() {{ window.location.href = "/dashboard?lang=" + LANG + "&download=1"; }}
+
+applyLang();
+refreshStatus().then(runSearch);
+</script>
+</body>
+</html>
+"""
+
+
+def create_server(
+    db_path: str | Path,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    lang: str = "zh",
+    profiles_config: str | Path | None = None,
+) -> ThreadingHTTPServer:
+    """Create a configured localhost ThreadingHTTPServer for PaperLens Local Studio."""
+    resolved_db = Path(db_path).resolve()
+    if profiles_config:
+        register_profile_overrides(profiles_config)
+    # Ensure DB exists immediately on startup
+    conn = connect(resolved_db, readonly=False)
+    try:
+        ensure_schema(conn, with_fts=True)
+    finally:
+        conn.close()
+
+    write_lock = threading.Lock()
+    default_lang = "en" if lang == "en" else "zh"
+
+    class StudioHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            # Keep terminal output quiet unless debugging
+            return
+
+        def _send_bytes(self, body: bytes, content_type: str, status: int = 200, extra_headers: dict[str, str] | None = None) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_json(self, obj: Any, status: int = 200) -> None:
+            raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self._send_bytes(raw, "application/json; charset=utf-8", status=status)
+
+        def _read_json_body(self) -> dict[str, Any]:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0:
+                return {}
+            # Cap single upload request at 128 MB to prevent accidental memory exhaustion
+            if length > 128 * 1024 * 1024:
+                raise ValueError("Payload exceeds 128 MB limit")
+            raw = self.rfile.read(length)
+            return json.loads(raw.decode("utf-8"))
+
+        def do_GET(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+
+            try:
+                if parsed.path in ("/", "/index.html"):
+                    html_doc = _studio_html(default_lang=default_lang).encode("utf-8")
+                    self._send_bytes(html_doc, "text/html; charset=utf-8")
+                    return
+
+                if parsed.path == "/api/status":
+                    self._send_json(_corpus_status(resolved_db))
+                    return
+
+                if parsed.path == "/api/search":
+                    q = (qs.get("q") or [""])[0]
+                    ft_only = (qs.get("fulltext") or ["0"])[0] == "1"
+                    code_only = (qs.get("code_only") or ["0"])[0] == "1"
+                    limit = min(100, max(1, int((qs.get("limit") or ["25"])[0])))
+                    conn = connect(resolved_db, readonly=True)
+                    try:
+                        hits = search_papers(
+                            conn,
+                            q,
+                            fulltext_only=ft_only,
+                            code_only=code_only,
+                            limit=limit,
+                        )
+                    finally:
+                        conn.close()
+                    self._send_json(
+                        {
+                            "query": q,
+                            "hits": [
+                                {
+                                    "paper_id": h.paper_id,
+                                    "score": h.score,
+                                    "year": h.year,
+                                    "journal": h.journal,
+                                    "profile": h.profile_id,
+                                    "method": h.method_primary,
+                                    "tier": h.validation_tier,
+                                    "fulltext": h.has_fulltext,
+                                    "citations": h.cited_by_count,
+                                    "doi": h.doi,
+                                    "title": h.title,
+                                    "snippet": h.snippet,
+                                }
+                                for h in hits
+                            ],
+                        }
+                    )
+                    return
+
+                if parsed.path == "/api/explain":
+                    pid = (qs.get("paper_id") or [""])[0]
+                    if not pid:
+                        self._send_json({"error": "Missing paper_id"}, status=HTTPStatus.BAD_REQUEST)
+                        return
+                    conn = connect(resolved_db, readonly=True)
+                    try:
+                        trace = explain_paper(conn, resolved_db, pid)
+                    finally:
+                        conn.close()
+                    self._send_json(trace)
+                    return
+
+                if parsed.path == "/dashboard":
+                    req_lang = (qs.get("lang") or [default_lang])[0]
+                    download = (qs.get("download") or ["0"])[0] == "1"
+                    conn = connect(resolved_db, readonly=True)
+                    try:
+                        html_str = build_dashboard_html(conn, lang="en" if req_lang == "en" else "zh")
+                    finally:
+                        conn.close()
+                    extra = None
+                    if download:
+                        extra = {"Content-Disposition": f'attachment; filename="paperlens_observatory_{req_lang}.html"'}
+                    self._send_bytes(html_str.encode("utf-8"), "text/html; charset=utf-8", extra_headers=extra)
+                    return
+
+                self._send_json({"error": f"Not found: {parsed.path}"}, status=HTTPStatus.NOT_FOUND)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
+
+        def do_POST(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            try:
+                body = self._read_json_body()
+                if parsed.path == "/api/upload":
+                    files = body.get("files") or []
+                    if not isinstance(files, list) or not files:
+                        self._send_json({"error": "No files supplied"}, status=HTTPStatus.BAD_REQUEST)
+                        return
+                    with write_lock:
+                        res = _ingest_uploaded_files(
+                            resolved_db,
+                            files,
+                            crossref_enrich=bool(body.get("crossref_enrich", False)),
+                            domain_tag=str(body.get("domain_tag") or ""),
+                            fts_tokenizer=body.get("fts_tokenizer"),
+                        )
+                    self._send_json(res)
+                    return
+
+                if parsed.path == "/api/openalex":
+                    q = str(body.get("query") or "").strip()
+                    if not q:
+                        self._send_json({"error": "Empty query"}, status=HTTPStatus.BAD_REQUEST)
+                        return
+                    max_rec = min(200, max(1, int(body.get("max_records") or 25)))
+                    with write_lock:
+                        conn = connect(resolved_db, readonly=False)
+                        try:
+                            res = ingest_openalex(conn, q, max_records=max_rec)
+                        finally:
+                            conn.close()
+                    self._send_json(res)
+                    return
+
+                if parsed.path == "/api/analyze":
+                    fts_tok = body.get("fts_tokenizer") or None
+                    prof = body.get("profile") or None
+                    inc_ft = bool(body.get("include_fulltext", True))
+                    with write_lock:
+                        conn = connect(resolved_db, readonly=False)
+                        try:
+                            res = run_batch_analysis(
+                                conn,
+                                resolved_db,
+                                profile_override=prof,
+                                rebuild_fts=True,
+                                fts_tokenizer=fts_tok,
+                                include_fulltext_in_fts=inc_ft,
+                            )
+                        finally:
+                            conn.close()
+                    self._send_json(res)
+                    return
+
+                if parsed.path == "/api/rebuild-fts":
+                    fts_tok = body.get("fts_tokenizer") or "trigram"
+                    inc_ft = bool(body.get("include_fulltext", True))
+                    with write_lock:
+                        conn = connect(resolved_db, readonly=False)
+                        try:
+                            details = rebuild_fts_index(
+                                conn,
+                                db_path=resolved_db,
+                                fts_tokenizer=fts_tok,
+                                include_fulltext=inc_ft,
+                                return_details=True,
+                            )
+                            conn.commit()
+                        finally:
+                            conn.close()
+                    self._send_json(details)
+                    return
+
+                self._send_json({"error": f"Not found: {parsed.path}"}, status=HTTPStatus.NOT_FOUND)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    # Register common mime types silently if needed
+    mimetypes.init()
+    return ThreadingHTTPServer((host, int(port)), StudioHandler)
+
+
+def run_studio_server(
+    db_path: str | Path,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    lang: str = "zh",
+    profiles_config: str | Path | None = None,
+    open_browser: bool = True,
+) -> None:
+    """Start the blocking localhost PaperLens Studio server until Ctrl+C."""
+    srv = create_server(
+        db_path,
+        host=host,
+        port=port,
+        lang=lang,
+        profiles_config=profiles_config,
+    )
+    actual_port = srv.server_address[1]
+    url = f"http://{host}:{actual_port}/"
+    print(f"PaperLens Local Studio v{__version__} running at {url}")
+    print(f"Database: {Path(db_path).resolve()}")
+    print("Press Ctrl+C to stop.")
+    if open_browser:
+        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping PaperLens Local Studio.")
+    finally:
+        srv.server_close()

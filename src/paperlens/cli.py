@@ -24,6 +24,7 @@ from .maintenance import (
 from .profiles import PROFILES, register_profile_overrides
 from .retrieval import search_papers
 from .schema import connect, ensure_schema, get_fts_tokenizer, now_iso
+from .web import run_studio_server
 
 
 def _ensure_utf8_stdio() -> None:
@@ -61,6 +62,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
             limit=args.limit,
             rebuild_fts=not args.no_fts,
             fts_tokenizer=getattr(args, "fts_tokenizer", None),
+            include_fulltext_in_fts=not getattr(args, "no_fulltext_index", False),
         )
     finally:
         conn.close()
@@ -69,14 +71,31 @@ def cmd_analyze(args: argparse.Namespace) -> int:
 
 
 def cmd_rebuild_fts(args: argparse.Namespace) -> int:
-    conn = connect(args.db, readonly=False)
+    db_path = Path(args.db)
+    conn = connect(db_path, readonly=False)
     try:
-        count = rebuild_fts_index(conn, fts_tokenizer=args.fts_tokenizer)
+        details = rebuild_fts_index(
+            conn,
+            db_path=db_path,
+            fts_tokenizer=args.fts_tokenizer,
+            include_fulltext=not getattr(args, "no_fulltext_index", False),
+            return_details=True,
+        )
         active = get_fts_tokenizer(conn)
         conn.commit()
     finally:
         conn.close()
-    print(json.dumps({"fts5_indexed_rows": count, "fts_tokenizer": active}, ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {
+                "fts5_indexed_rows": details["indexed_rows"],
+                "fts5_fulltext_indexed": details["fulltext_indexed"],
+                "fts_tokenizer": active,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
     return 0
 
 
@@ -435,14 +454,37 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "Provide --openalex <query>, --crossref <query>, --pdf-dir <folder>, or --file <path.bib|.ris|.csv|.json|.jsonl>"
             )
 
-        if args.analyze and res.get("inserted", 0) > 0:
-            res["analysis"] = run_batch_analysis(conn, db_path, rebuild_fts=True, fts_tokenizer=fts_tok)
+        if args.analyze and (res.get("inserted", 0) > 0 or res.get("merged_existing", 0) > 0):
+            res["analysis"] = run_batch_analysis(
+                conn,
+                db_path,
+                rebuild_fts=True,
+                fts_tokenizer=fts_tok,
+                include_fulltext_in_fts=not getattr(args, "no_fulltext_index", False),
+            )
         elif fts_tok:
-            rebuild_fts_index(conn, fts_tokenizer=fts_tok)
+            rebuild_fts_index(
+                conn,
+                db_path=db_path,
+                fts_tokenizer=fts_tok,
+                include_fulltext=not getattr(args, "no_fulltext_index", False),
+            )
             conn.commit()
     finally:
         conn.close()
     print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    run_studio_server(
+        args.db,
+        host=args.host,
+        port=args.port,
+        lang=args.lang,
+        profiles_config=getattr(args, "profiles_config", None),
+        open_browser=not args.no_open,
+    )
     return 0
 
 
@@ -481,8 +523,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_in.add_argument("--journal-group", default="", help="Assign journal_group label")
     p_in.add_argument("--oa-only", action="store_true", help="Only fetch Open Access records from OpenAlex")
     p_in.add_argument("--fts-tokenizer", choices=("porter", "trigram"), default=None, help="FTS5 tokenizer ('porter' for English, 'trigram' for CJK/multilingual)")
+    p_in.add_argument("--no-fulltext-index", action="store_true", help="Skip indexing PDF full-text bodies into FTS5 (smaller DB)")
     p_in.add_argument("--analyze", action="store_true", help="Automatically run PaperLens analysis & FTS5 after ingest")
     p_in.set_defaults(func=cmd_ingest)
+
+    # serve (zero-dependency local web studio)
+    p_srv = sub.add_parser("serve", help="Launch zero-dependency local web studio (drag-and-drop PDF/RIS/BibTeX, search & dashboard)")
+    p_srv.add_argument("--db", default="paperlens_studio.sqlite", help="Target SQLite database (created if missing)")
+    p_srv.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1 localhost only)")
+    p_srv.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
+    p_srv.add_argument("--lang", choices=("zh", "en"), default="zh", help="Default studio UI language (zh or en)")
+    p_srv.add_argument("--profiles-config", default=None, help="Optional JSON file extending or adding custom profiles")
+    p_srv.add_argument("--no-open", action="store_true", help="Do not automatically open the browser tab")
+    p_srv.set_defaults(func=cmd_serve)
 
     # profiles
     p_prof = sub.add_parser("profiles", help="List built-in (and optional custom JSON) multi-domain analysis profiles")
@@ -499,6 +552,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_an.add_argument("--explain", default=None, help="Explain rule provenance for a single paper_id or DOI without writing to DB")
     p_an.add_argument("--json", action="store_true", help="Output --explain provenance as JSON")
     p_an.add_argument("--fts-tokenizer", choices=("porter", "trigram"), default=None, help="FTS5 tokenizer ('porter' for English, 'trigram' for CJK/multilingual)")
+    p_an.add_argument("--no-fulltext-index", action="store_true", help="Exclude cached PDF full-text bodies from FTS5 index (smaller DB)")
     p_an.add_argument("--no-fts", action="store_true", help="Skip rebuilding FTS5 search index")
     p_an.set_defaults(func=cmd_analyze)
 
@@ -506,6 +560,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fts = sub.add_parser("rebuild-fts", help="Rebuild SQLite FTS5 search index with 'porter' (English) or 'trigram' (CJK/multilingual)")
     p_fts.add_argument("--db", required=True, help="Path to SQLite database")
     p_fts.add_argument("--fts-tokenizer", choices=("porter", "trigram"), default="porter", help="Target FTS5 tokenizer")
+    p_fts.add_argument("--no-fulltext-index", action="store_true", help="Exclude cached PDF full-text bodies from FTS5 index")
     p_fts.set_defaults(func=cmd_rebuild_fts)
 
     # explain (dedicated alias for analyze --explain)

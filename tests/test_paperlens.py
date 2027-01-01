@@ -648,6 +648,260 @@ class PaperLensTestSuite(unittest.TestCase):
             routed = route_profile(None, None, None, title, abstract, profiles=loaded)
             self.assertEqual(routed.profile_id, pid)
 
+    def test_v051_fulltext_fts5_indexing_and_reference_stripping(self):
+        """P0-1: Terms unique to the PDF full-text body are indexed in FTS5 while References are stripped."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            db_path = tmp_dir / "ft_fts.sqlite"
+            ft_rel = "raw_fulltext/pdf_ingest/demo_body.txt"
+            ft_file = tmp_dir / ft_rel
+            ft_file.parent.mkdir(parents=True, exist_ok=True)
+            body_filler = ("Experimental evaluation across multi-resolution grids confirms steady convergence. " * 45)
+            ft_file.write_text(
+                "1. Introduction\nThis paper introduces a novel framework.\n\n"
+                "2. Methods\nWe evaluate the HyperbolicVoxelMesh algorithm on 12 benchmark datasets "
+                "using stratified cross-validation. " + body_filler + "\n\n"
+                "References\n[1] Smith et al. (2020) ObsoleteReferenceOnlyToken in Journal of Citations.\n",
+                encoding="utf-8",
+            )
+            conn = connect(db_path)
+            try:
+                ensure_schema(conn, with_fts=True)
+                conn.execute(
+                    """INSERT INTO papers (
+                           paper_id, doi, title, authors, year, journal, journal_group,
+                           domain_tag, abstract, fulltext_source, fulltext_path, fulltext_chars, imported_at
+                       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        "doi:10.5555/ft.2026.001",
+                        "10.5555/ft.2026.001",
+                        "Benchmarking Scalable Spatial Encoders",
+                        "A. Researcher",
+                        2026,
+                        "Journal of Computing",
+                        "CS",
+                        "ai_cs_systems",
+                        "Short abstract without algorithm code name.",
+                        "local_pdf",
+                        ft_rel,
+                        ft_file.stat().st_size,
+                        now_iso(),
+                    ),
+                )
+                conn.commit()
+
+                summary = run_batch_analysis(conn, db_path, rebuild_fts=True, include_fulltext_in_fts=True)
+                self.assertEqual(summary["fts_fulltext_indexed"], 1)
+
+                # Term unique to Methods section in fulltext_body MUST match with highlighted snippet
+                hits = search_papers(conn, "HyperbolicVoxelMesh", limit=5)
+                self.assertEqual(len(hits), 1)
+                self.assertEqual(hits[0].paper_id, "doi:10.5555/ft.2026.001")
+                self.assertIn("[HyperbolicVoxelMesh]", hits[0].snippet or "")
+
+                # Term occurring ONLY inside References MUST NOT pollute search results
+                ref_hits = search_papers(conn, "ObsoleteReferenceOnlyToken", limit=5)
+                self.assertEqual(len(ref_hits), 0)
+
+                # Opt-out flag (--no-fulltext-index) excludes body text
+                summary_no_ft = run_batch_analysis(conn, db_path, rebuild_fts=True, include_fulltext_in_fts=False)
+                self.assertEqual(summary_no_ft["fts_fulltext_indexed"], 0)
+                self.assertEqual(len(search_papers(conn, "HyperbolicVoxelMesh", limit=5)), 0)
+            finally:
+                conn.close()
+
+    def test_v051_zotero_ris_and_pdf_smart_merge(self):
+        """P0-2: Importing RIS then local PDFs merges fulltext_path & missing fields on DOI or title match."""
+        import sys
+        import types
+        from unittest import mock
+        from paperlens.ingest import ingest_file, ingest_pdf_dir
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            db_path = tmp_dir / "merge.sqlite"
+            ris_path = tmp_dir / "zotero.ris"
+            ris_path.write_text(
+                "TY  - JOUR\n"
+                "TI  - Causal Forest Estimation of Heterogeneous Policy Effects\n"
+                "AU  - Doe, Jane\n"
+                "PY  - 2025\n"
+                "JO  - Econometrica\n"
+                "DO  - 10.1234/econ.2025.001\n"
+                "AB  - Original Zotero abstract describing causal forests.\n"
+                "ER  -\n\n"
+                "TY  - JOUR\n"
+                "TI  - Graph Neural Solvers for Multi-Scale Fluid Dynamics Benchmarks\n"
+                "AU  - Roe, Richard\n"
+                "PY  - 2024\n"
+                "JO  - Journal of Computational Physics\n"
+                "ER  -\n",
+                encoding="utf-8",
+            )
+            pdf_dir = tmp_dir / "pdfs"
+            pdf_dir.mkdir()
+            (pdf_dir / "paper_with_doi.pdf").write_bytes(b"%PDF-1.4")
+            (pdf_dir / "paper_title_only.pdf").write_bytes(b"%PDF-1.4")
+
+            class _FakePage:
+                def __init__(self, text: str):
+                    self._t = text
+
+                def extract_text(self) -> str:
+                    return self._t
+
+            class _FakePdfReader:
+                def __init__(self, path: str):
+                    if "paper_with_doi" in path:
+                        self.pages = [_FakePage("DOI: 10.1234/econ.2025.001\n\nMethods\nUniqueZoteroMergeBodyToken in econometrics.\n")]
+                        self.metadata = {"/Title": "Causal Forest Estimation of Heterogeneous Policy Effects"}
+                    else:
+                        self.pages = [_FakePage("Graph Neural Solvers for Multi-Scale Fluid Dynamics Benchmarks\n\nAbstract\nDetailed fluid dynamics benchmark abstract extracted from PDF fulltext.\n\nMethods\nNavier-Stokes solver with TitleMatchBodyToken.\n")]
+                        self.metadata = {"/Title": "Graph Neural Solvers for Multi-Scale Fluid Dynamics Benchmarks"}
+
+            fake_pypdf = types.ModuleType("pypdf")
+            fake_pypdf.PdfReader = _FakePdfReader  # type: ignore[attr-defined]
+
+            conn = connect(db_path)
+            try:
+                res_ris = ingest_file(conn, ris_path)
+                self.assertEqual(res_ris["inserted"], 2)
+
+                with mock.patch.dict(sys.modules, {"pypdf": fake_pypdf}):
+                    res_pdf = ingest_pdf_dir(conn, db_path, pdf_dir)
+
+                # Both PDFs should merge into existing Zotero records instead of duplicating or skipping
+                self.assertEqual(res_pdf["inserted"], 0)
+                self.assertEqual(res_pdf["merged_existing"], 2)
+                self.assertEqual(res_pdf["skipped_duplicates"], 0)
+
+                total = conn.execute("SELECT COUNT(*) FROM papers").fetchone()[0]
+                self.assertEqual(total, 2)
+                rows = conn.execute("SELECT title, journal, fulltext_source, fulltext_chars, abstract FROM papers ORDER BY year DESC").fetchall()
+                for r in rows:
+                    self.assertEqual(r["fulltext_source"], "local_pdf")
+                    self.assertGreater(r["fulltext_chars"], 40)
+                # Zotero journal name must be preserved and missing abstract backfilled on paper 2
+                self.assertEqual(rows[0]["journal"], "Econometrica")
+                self.assertEqual(rows[1]["journal"], "Journal of Computational Physics")
+                self.assertIn("Detailed fluid dynamics benchmark", rows[1]["abstract"] or "")
+
+                # Full-text body from merged PDFs is immediately searchable after analysis
+                run_batch_analysis(conn, db_path, rebuild_fts=True)
+                self.assertEqual(len(search_papers(conn, "UniqueZoteroMergeBodyToken")), 1)
+                self.assertEqual(len(search_papers(conn, "TitleMatchBodyToken")), 1)
+            finally:
+                conn.close()
+
+    def test_v051_pdf_boilerplate_metadata_cleaning(self):
+        """P0-3: Publisher banners, URLs, arXiv stamps & bad PDF metadata are filtered out."""
+        from paperlens.ingest import _clean_pdf_metadata
+
+        noisy_page1 = (
+            "Contents lists available at ScienceDirect\n"
+            "Safety Science\n"
+            "journal homepage: www.elsevier.com/locate/safety\n"
+            "Downloaded from https://www.sciencedirect.com/science/article/pii/S092575352500001X\n"
+            "arXiv:2501.01234v2 [cs.AI] 12 Jan 2025\n"
+            "RESEARCH ARTICLE\n"
+            "Attention-Guided Multi-Agent Planning for Large-Scale\n"
+            "Urban Transit Resilience Under Disruptions\n"
+            "Alice Smith*, Bob Chen, Carol Patel\n"
+            "Department of Civil Engineering, Example University\n"
+            "Abstract\n"
+            "We propose an attention-guided multi-agent planning algorithm evaluated on real urban transit networks.\n"
+        )
+        title, authors, abstract, doi = _clean_pdf_metadata(
+            noisy_page1,
+            "DOI: 10.1016/j.ssci.2025.106001",
+            noisy_page1,
+            meta_title="S0925-7535(25)00001-X",
+            meta_author="Administrator",
+            fallback_stem="raw_download",
+        )
+        self.assertEqual(
+            title,
+            "Attention-Guided Multi-Agent Planning for Large-Scale Urban Transit Resilience Under Disruptions",
+        )
+        self.assertIn("Alice Smith", authors)
+        self.assertIn("attention-guided multi-agent planning", abstract.lower())
+        self.assertEqual(doi, "10.1016/j.ssci.2025.106001")
+
+    def test_v051_local_web_studio_api(self):
+        """P0-5: Zero-dependency `paperlens serve` HTTP API supports upload, analyze, search, explain & dashboard."""
+        import base64
+        import threading
+        import urllib.request
+        from paperlens.web import create_server
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "studio.sqlite"
+            srv = create_server(db_path, host="127.0.0.1", port=0, lang="zh")
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            base_url = f"http://127.0.0.1:{port}"
+            try:
+                # 1. Studio HTML page loads cleanly
+                with urllib.request.urlopen(f"{base_url}/", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    html_txt = resp.read().decode("utf-8")
+                    self.assertIn("PaperLens Local Studio", html_txt)
+
+                # 2. Upload a RIS file via JSON base64 API
+                ris_bytes = (
+                    "TY  - JOUR\n"
+                    "TI  - Zero-Dependency Studio Integration Test Study\n"
+                    "AU  - Lin, Wei\n"
+                    "PY  - 2026\n"
+                    "JO  - Nature Methods\n"
+                    "DO  - 10.1038/nmeth.2026.0001\n"
+                    "AB  - Randomized empirical validation with open source code at https://github.com/example/studio-test.\n"
+                    "ER  -\n"
+                ).encode("utf-8")
+                req_up = urllib.request.Request(
+                    f"{base_url}/api/upload",
+                    data=json.dumps({
+                        "files": [{"name": "zotero.ris", "content_base64": base64.b64encode(ris_bytes).decode("ascii")}],
+                        "fts_tokenizer": "porter",
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_up, timeout=5) as resp:
+                    up_data = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(up_data["inserted"], 1)
+
+                # 3. Trigger analysis & FTS5 rebuild
+                req_an = urllib.request.Request(
+                    f"{base_url}/api/analyze",
+                    data=json.dumps({"fts_tokenizer": "porter", "include_fulltext": True}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_an, timeout=5) as resp:
+                    an_data = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(an_data["papers_analyzed"], 1)
+
+                # 4. Search via API
+                with urllib.request.urlopen(f"{base_url}/api/search?q=Zero-Dependency", timeout=5) as resp:
+                    s_data = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(len(s_data["hits"]), 1)
+                    pid = s_data["hits"][0]["paper_id"]
+
+                # 5. Explain via API
+                with urllib.request.urlopen(f"{base_url}/api/explain?paper_id={pid}", timeout=5) as resp:
+                    ex_data = json.loads(resp.read().decode("utf-8"))
+                    self.assertIn("routing", ex_data)
+
+                # 6. Dashboard endpoint renders standalone offline HTML
+                with urllib.request.urlopen(f"{base_url}/dashboard?lang=zh", timeout=5) as resp:
+                    dash_html = resp.read().decode("utf-8")
+                    self.assertIn("PaperLens 科研文献可视化分析看板", dash_html)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

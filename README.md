@@ -8,7 +8,7 @@
 [![Dependencies: Zero](https://img.shields.io/badge/dependencies-zero%20stdlib%20only-brightgreen.svg)](#quick-start-zero-dependencies-python-310)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 
-**Zero-dependency Python toolkit for systematic literature review, local PDF / Zotero (BibTeX & RIS) / OpenAlex / Crossref ingestion, Chinese & multilingual full-text search, PRISMA evidence synthesis, bibliometric statistics, and single-file offline HTML dashboards.**
+**Give your Zotero library and local PDFs a zero-dependency local research analysis engine — drag-and-drop web UI (`paperlens serve`), true PDF full-text FTS5 search (English + CJK), smart Zotero+PDF merging, PRISMA evidence synthesis, bibliometric statistics, and single-file offline HTML dashboards.**
 
 [English](https://github.com/YuanYuan613/paperlens/blob/main/README.md) · [中文说明](https://github.com/YuanYuan613/paperlens/blob/main/README_ZH.md) · [Live Demo (EN)](https://yuanyuan613.github.io/paperlens/sample_observatory.html) · [在线演示看板 (中文)](https://yuanyuan613.github.io/paperlens/sample_observatory_zh.html) · [Run in Colab (No Terminal)](https://colab.research.google.com/github/YuanYuan613/paperlens/blob/main/notebooks/PaperLens_Quickstart_Colab.ipynb) · [中文完整使用指南](https://github.com/YuanYuan613/paperlens/blob/main/docs/USER_GUIDE_ZH.md) · [Methodology & Statistical Spec](https://github.com/YuanYuan613/paperlens/blob/main/docs/METHODOLOGY.md) · [Contributing Profiles](https://github.com/YuanYuan613/paperlens/blob/main/docs/CONTRIBUTING_PROFILES.md) · [Changelog](https://github.com/YuanYuan613/paperlens/blob/main/CHANGELOG.md)
 
@@ -48,13 +48,14 @@ Most literature tools stop at PDF storage or send unpublished drafts to external
 
 ---
 
-## Feature Overview (v0.5.0)
+## Feature Overview (v0.5.1)
 
 | Command | Scientific Capability |
 |---|---|
-| `paperlens ingest` | Zero-dependency **OpenAlex API**, **Crossref Works API**, local **BibTeX (`.bib`) / RIS (`.ris`) / CSV / JSON / JSONL**, plus optional **local PDF folder (`--pdf-dir`)** batch ingestion with DOI detection & `--crossref-enrich` |
-| `paperlens analyze` | Non-destructive section-aware multi-domain distillation (5 built-in + 8 mainstream community JSON profiles in `examples/profiles/`: biomedicine, economics, materials, psychology/education, management/business, engineering/robotics, environment/climate, law/policy), negation-guarded validation ladder, automatic **6D `paper_dimensions` scoring**, & SQLite FTS5 index (`--fts-tokenizer porter\|trigram`) |
-| `paperlens rebuild-fts` | Switch or rebuild SQLite FTS5 search index between `porter` (English) and `trigram` (**zero-dependency CJK / multilingual substring search**) without re-running analysis |
+| `paperlens serve` | **Zero-dependency local browser studio (`http.server`)**: drag & drop `.pdf` / `.ris` / `.bib` / `.csv` files, fetch OpenAlex, run 1-click analysis & full-text FTS5 indexing, inspect rule provenance (`explain`), and open/download offline dashboards — zero CLI barrier |
+| `paperlens ingest` | Zero-dependency **OpenAlex API**, **Crossref Works API**, local **BibTeX (`.bib`) / RIS (`.ris`) / CSV / JSON / JSONL**, plus optional **local PDF folder (`--pdf-dir`)** with boilerplate-filtered metadata extraction and **smart Zotero/RIS + PDF merging** (matching DOI or normalized title backfills `fulltext_path` and missing metadata instead of dropping duplicates) |
+| `paperlens analyze` | Non-destructive section-aware multi-domain distillation (5 built-in + 8 mainstream community JSON profiles in `examples/profiles/`: biomedicine, economics, materials, psychology/education, management/business, engineering/robotics, environment/climate, law/policy — **13 disciplines**), negation-guarded validation ladder, automatic **6D screening indicators (`paper_dimensions`)**, & **true full-text SQLite FTS5 indexing** (`papers_fts.fulltext_body`, references stripped; optional `--no-fulltext-index`) |
+| `paperlens rebuild-fts` | Switch or rebuild SQLite FTS5 search index between `porter` (English) and `trigram` (**zero-dependency CJK / multilingual substring search**) including PDF full-text bodies without re-running analysis |
 | `paperlens explain` | **Rule provenance mode (`--explain`)**: trace exact matched regex rules, section scopes, snippets, and confidence breakdown for any paper |
 | `paperlens score-dimension` | Store custom multi-dimension rubric scores (e.g., 6D/12D review frameworks) into `paper_dimensions` with `manual > auto` precedence |
 | `paperlens export-dimensions-template` / `import-dimensions` | **Team CSV scoring workflow**: export UTF-8 BOM spreadsheets for Excel/Notion/Feishu review (`--blank` supported) and batch-import human scores back as `source_layer='manual'` |
@@ -88,11 +89,14 @@ pip install -e .
 Try every scientific workflow immediately on the bundled 150-paper public demo corpus (`data/sample_db.sqlite`, ~2.1 MB, metadata-only):
 
 ```bash
+# 0. Launch zero-dependency local web studio (drag & drop PDF / Zotero .ris / .bib in your browser!)
+paperlens serve --db my_corpus.sqlite
+
 # 1. Verify database integrity
 paperlens doctor --db data/sample_db.sqlite
 
-# 2. Hybrid BM25 + faceted search (use `--fts-tokenizer trigram` for Chinese/CJK corpora!)
-paperlens search --db data/sample_db.sqlite "evacuation" --profile safety_evacuation --limit 5
+# 2. Hybrid BM25 + faceted search (searches titles, abstracts & indexed PDF bodies)
+paperlens search --db data/sample_db.sqlite "reasoning" --profile ai_cs_systems --limit 5
 
 # 3. Statistical corpus report (Wilson 95% CI, h/g-index, z-test + Fisher exact p-values)
 paperlens report --db data/sample_db.sqlite --out-dir outputs --prefix demo_report
@@ -101,26 +105,26 @@ paperlens report --db data/sample_db.sqlite --out-dir outputs --prefix demo_repo
 paperlens evaluate --db data/sample_db.sqlite --gold data/gold_sample.jsonl
 
 # 5. Export a PRISMA Evidence Synthesis Matrix & BibTeX bibliography
-paperlens cite --db data/sample_db.sqlite --profile safety_evacuation --format matrix -o outputs/evidence_matrix.md
-paperlens cite --db data/sample_db.sqlite --profile safety_evacuation --format bib -o outputs/refs.bib
+paperlens cite --db data/sample_db.sqlite --profile ai_cs_systems --format matrix -o outputs/evidence_matrix.md
+paperlens cite --db data/sample_db.sqlite --profile ai_cs_systems --format bib -o outputs/refs.bib
 
 # 6. Build a standalone offline HTML interactive observatory (English or Chinese)
 paperlens dashboard --db data/sample_db.sqlite --lang en -o outputs/observatory.html
 paperlens dashboard --db data/sample_db.sqlite --lang zh -o outputs/observatory_zh.html
 
 # 7. Trace exact matched regex rules & confidence for any paper (--explain)
-paperlens explain --db data/sample_db.sqlite "doi:10.1016/j.ssci.2019.01.008"
+paperlens explain --db data/sample_db.sqlite "doi:10.1038/s41586-025-09422-z"
 
 # 8. Team multi-dimension scoring workflow (Excel / Notion / Feishu CSV round-trip)
 paperlens export-dimensions-template --db data/sample_db.sqlite --framework paperlens_6d -o outputs/to_review.csv
 paperlens import-dimensions --db data/sample_db.sqlite --file outputs/to_review.csv --framework paperlens_6d
 
-# 9. Build your own corpus from local PDFs, OpenAlex, Crossref, BibTeX, RIS, or CSV
+# 9. Build your own corpus: Zotero RIS + local PDFs auto-merge on matching DOI or title!
+paperlens ingest --db my_corpus.sqlite --file my_zotero_export.ris --fts-tokenizer trigram
 paperlens ingest --db my_corpus.sqlite --pdf-dir ./my_pdfs/ --recursive --crossref-enrich --analyze
-paperlens ingest --db my_corpus.sqlite --openalex "hospital evacuation" --year-min 2020 --max-records 100 --analyze
-paperlens ingest --db my_corpus.sqlite --file my_zotero_export.ris --fts-tokenizer trigram --analyze
+paperlens ingest --db my_corpus.sqlite --openalex "large language model reasoning" --year-min 2022 --max-records 100 --analyze
 
-# 10. Use ready-made community discipline profiles (Biomedicine / Economics / Materials Chemistry)
+# 10. Use ready-made community discipline profiles (8 mainstream disciplines in examples/profiles/)
 paperlens analyze --db my_corpus.sqlite --profiles-config examples/profiles/economics_causal.json
 ```
 
@@ -137,7 +141,7 @@ Running `paperlens evaluate --db data/sample_db.sqlite --gold data/gold_sample.j
 | Validation Tier (`L0–L4`, abstract-only) | 25 | Exact = **0.760** | Within-$\pm 1$ = **0.800** | Weighted $\kappa_w = \mathbf{0.651}$ (MAE = 0.56) |
 | Primary Method Classification | 9 | Exact = **0.778** | Tag-Recall = **0.889** | — |
 
-*(Scope & boundary notes: (1) `data/gold_sample.jsonl` ($n=25$, 5 papers per profile) is a small regression/demo benchmark and does not represent population-level generalization accuracy across disciplines; abstract-only validation extraction is intentionally conservative. (2) For English corpora, SQLite FTS5 defaults to `porter unicode61`; for Chinese / Japanese / Korean or multilingual corpora, pass `--fts-tokenizer trigram` to `ingest`, `analyze`, or `rebuild-fts` — zero third-party dependencies required on SQLite 3.34+, with automatic `LIKE` fallback for 1–2 character queries.)*
+*(Scope, methodological honesty & screening framing: (1) Automated validation tiers (`L0–L4`) and 6D `paper_dimensions` scores are **traceable screening indicators** designed for rapid triage and human verification (`paperlens explain` + `manual > auto` overrides), not automated peer-review grades. (2) `data/gold_sample.jsonl` ($n=25$, 5 papers per core profile) is a small regression/demo benchmark where `domain_tag` / `journal_group` priors exist in the sample database; blind zero-prior routing on arbitrary untagged corpora is inherently harder and should be validated on a domain-specific gold set for formal bibliometric publications. (3) For English corpora, SQLite FTS5 defaults to `porter unicode61`; for Chinese / Japanese / Korean or multilingual corpora, pass `--fts-tokenizer trigram` to `ingest`, `analyze`, or `rebuild-fts` — zero third-party dependencies required on SQLite 3.34+, indexing titles, abstracts, and cleaned PDF full-text bodies.)*
 
 ---
 
@@ -178,6 +182,7 @@ paperlens/
 │   ├── exports.py                  # BibTeX, RIS & PRISMA Evidence Synthesis Matrix exporter
 │   ├── evaluate.py                 # Gold-standard validation & disagreement audit harness
 │   ├── dashboard.py                # Bilingual (en/zh) zero-CDN standalone HTML observatory builder
+│   ├── web.py                      # Zero-dependency local browser studio (`paperlens serve`)
 │   ├── maintenance.py              # `doctor`, CSV/JSON & team dimensions CSV import/export, sample builder
 │   └── cli.py                      # Unified `paperlens` CLI
 └── tests/

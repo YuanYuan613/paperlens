@@ -23,8 +23,57 @@ from typing import Any
 
 from .schema import ensure_schema, infer_data_root, make_paper_id, norm_doi, now_iso
 
-USER_AGENT = "PaperLens/0.5.0 (https://github.com/YuanYuan613/paperlens; mailto:research@paperlens.local)"
+USER_AGENT = "PaperLens/0.5.1 (https://github.com/YuanYuan613/paperlens; mailto:research@paperlens.local)"
 DOI_IN_TEXT_RE = re.compile(r"\b(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)\b")
+
+_TITLE_NORM_RE = re.compile(r"[^a-z0-9\u4e00-\u9fff]+")
+
+# Lines commonly appearing as publisher banners / download stamps / arXiv headers on page 1 of PDFs
+_PDF_BOILERPLATE_RE = re.compile(
+    r"(?i)^("
+    r"doi\s*:|https?://|www\.|arxiv\s*:|biorxiv|medrxiv|ssrn|preprint|"
+    r"contents lists available at|journal homepage|available online at|"
+    r"sciencedirect|elsevier|springer|wiley|taylor\s*&\s*francis|sagepub|ieee|acm|"
+    r"downloaded from|all rights reserved|copyright|©|\(c\)|creative commons|cc\s+by|"
+    r"open access|research article|original article|review article|regular paper|full length article|"
+    r"article info|article history|received\s+\d|accepted\s+\d|published\s+online|"
+    r"issn\b|e-issn\b|volume\s+\d|vol\.\s*\d|issue\s+\d|pages?\s+\d|pp\.\s*\d|"
+    r"check for updates|cite this|crossmark|correspond(?:ing|ence)\s+author|"
+    r"see discussions,\s*stats|researchgate|"
+    r"[\d\s\-–—./:|]+$"
+    r")"
+)
+_PDF_BOILERPLATE_SUBSTR_RE = re.compile(
+    r"(?i)(contents lists available at|journal homepage:|downloaded from https?://|"
+    r"all rights reserved|terms and conditions|creativecommons\.org|"
+    r"sciencedirect\.com|elsevier\.com|springer\.com|arxiv:\d{4}\.\d{4,5}|"
+    r"see discussions,\s*stats,\s*and author profiles|this article is protected by copyright)"
+)
+_PDF_BAD_META_TITLE_RE = re.compile(
+    r"(?i)^(untitled|document|microsoft word|latex|tex|paper|manuscript|draft|slide|"
+    r"pii:.*|s\d{4}-\d{4}.*|arxiv:.*|doi:.*|10\.\d{4,9}/.*|https?://.*|.+?\.(?:pdf|docx?|tex|dvi|ps))$"
+)
+_PDF_BAD_META_AUTHOR_RE = re.compile(
+    r"(?i)^(admin|administrator|user|owner|author|unknown|anonymous|elsevier|springer|"
+    r"ieee|acm|wiley|latex|pdftex|microsoft|hp|dell|lenovo|asus|macbook|pc)$"
+)
+
+
+def _norm_title_key(title: str | None) -> str:
+    """Normalize a paper title for fuzzy cross-source matching (e.g., Zotero RIS + local PDF)."""
+    if not title:
+        return ""
+    return _TITLE_NORM_RE.sub("", title.lower()).strip()
+
+
+def _is_generic_journal_group(val: str | None) -> bool:
+    return (val or "").strip().lower() in {
+        "",
+        "imported",
+        "local pdf import",
+        "openalex import",
+        "crossref import",
+    }
 
 
 def _reconstruct_openalex_abstract(inv_index: dict[str, list[int]] | None) -> str:
@@ -38,25 +87,112 @@ def _reconstruct_openalex_abstract(inv_index: dict[str, list[int]] | None) -> st
     return " ".join(w for _, w in pairs)
 
 
-def _upsert_paper(conn: sqlite3.Connection, rec: dict[str, Any]) -> bool:
-    """Insert or ignore a normalized paper record. Returns True if newly inserted."""
+def _upsert_paper(conn: sqlite3.Connection, rec: dict[str, Any]) -> str:
+    """Insert a new paper or non-destructively merge richer fields/fulltext into an existing record.
+
+    Returns one of: ``"inserted"``, ``"merged"``, or ``"skipped"``.
+    Matching priority: exact ``paper_id`` -> normalized ``doi`` -> normalized ``title`` (>=18 chars).
+    """
     title = (rec.get("title") or "").strip()
     if not title:
-        return False
+        return "skipped"
     doi = norm_doi(rec.get("doi")) or None
     oa_id = (rec.get("openalex_id") or "").strip() or None
     pid = rec.get("paper_id") or make_paper_id(doi, oa_id, title)
 
     existing = conn.execute(
-        "SELECT 1 FROM papers WHERE paper_id = ? OR (? IS NOT NULL AND lower(doi) = lower(?))",
+        """SELECT paper_id, doi, openalex_id, title, authors, year, journal, journal_group,
+                  issn, domain_tag, subtopic_tag, cited_by_count, is_oa, oa_status, oa_url,
+                  pdf_url, abstract, fulltext_source, fulltext_path, fulltext_chars
+           FROM papers
+           WHERE paper_id = ? OR (? IS NOT NULL AND lower(doi) = lower(?))
+           LIMIT 1""",
         (pid, doi, doi),
     ).fetchone()
-    if existing:
-        return False
+
+    if not existing:
+        norm_t = _norm_title_key(title)
+        if len(norm_t) >= 18:
+            # Check normalized title match (enables Zotero/RIS + local PDF without DOI to merge)
+            cand_rows = conn.execute(
+                """SELECT paper_id, doi, openalex_id, title, authors, year, journal, journal_group,
+                          issn, domain_tag, subtopic_tag, cited_by_count, is_oa, oa_status, oa_url,
+                          pdf_url, abstract, fulltext_source, fulltext_path, fulltext_chars
+                   FROM papers"""
+            ).fetchall()
+            for cand in cand_rows:
+                if _norm_title_key(cand["title"]) == norm_t:
+                    existing = cand
+                    break
 
     ft_source = (rec.get("fulltext_source") or "none").strip() or "none"
     ft_path = rec.get("fulltext_path")
     ft_chars = int(rec.get("fulltext_chars") or 0)
+    new_year = int(rec["year"]) if str(rec.get("year") or "").isdigit() else None
+    new_authors = (rec.get("authors") or "")[:4000].strip()
+    new_journal = (rec.get("journal") or "").strip() or None
+    new_jg = (rec.get("journal_group") or rec.get("journal") or "Imported").strip()
+    new_domain = (rec.get("domain_tag") or "").strip() or None
+    new_subtopic = (rec.get("subtopic_tag") or "").strip() or None
+    new_abstract = (rec.get("abstract") or "").strip() or None
+    new_cites = int(rec.get("cited_by_count") or 0)
+
+    if existing:
+        updates: dict[str, Any] = {}
+        # Backfill DOI only if existing has none and no other row already owns this DOI
+        if not existing["doi"] and doi:
+            conflict = conn.execute(
+                "SELECT 1 FROM papers WHERE lower(doi) = lower(?) AND paper_id != ?",
+                (doi, existing["paper_id"]),
+            ).fetchone()
+            if not conflict:
+                updates["doi"] = doi
+        if not existing["openalex_id"] and oa_id:
+            updates["openalex_id"] = oa_id
+        if (not existing["authors"] or len(existing["authors"]) < 3) and new_authors:
+            updates["authors"] = new_authors
+        if not existing["year"] and new_year:
+            updates["year"] = new_year
+        if not existing["journal"] and new_journal:
+            updates["journal"] = new_journal
+        if _is_generic_journal_group(existing["journal_group"]) and not _is_generic_journal_group(new_jg):
+            updates["journal_group"] = new_jg
+        if not existing["issn"] and rec.get("issn"):
+            updates["issn"] = rec.get("issn")
+        if not existing["domain_tag"] and new_domain:
+            updates["domain_tag"] = new_domain
+        if not existing["subtopic_tag"] and new_subtopic:
+            updates["subtopic_tag"] = new_subtopic
+        if new_cites > int(existing["cited_by_count"] or 0):
+            updates["cited_by_count"] = new_cites
+        if not existing["is_oa"] and rec.get("is_oa"):
+            updates["is_oa"] = 1
+        if not existing["oa_status"] and rec.get("oa_status"):
+            updates["oa_status"] = rec.get("oa_status")
+        if not existing["oa_url"] and rec.get("oa_url"):
+            updates["oa_url"] = rec.get("oa_url")
+        if not existing["pdf_url"] and rec.get("pdf_url"):
+            updates["pdf_url"] = rec.get("pdf_url")
+        # Backfill abstract if missing or substantially richer (e.g., Crossref/RIS replacing short snippet)
+        old_abs = (existing["abstract"] or "").strip()
+        if new_abstract and (not old_abs or (len(old_abs) < 120 and len(new_abstract) > len(old_abs) + 80)):
+            updates["abstract"] = new_abstract
+        # Backfill or upgrade full-text attachment (core Zotero RIS + local PDF merge path!)
+        old_ft_source = (existing["fulltext_source"] or "none").strip()
+        old_ft_chars = int(existing["fulltext_chars"] or 0)
+        if ft_source != "none" and ft_path and (old_ft_source == "none" or not existing["fulltext_path"] or ft_chars > old_ft_chars):
+            updates["fulltext_source"] = ft_source
+            updates["fulltext_path"] = ft_path
+            updates["fulltext_chars"] = ft_chars
+
+        if updates:
+            set_clause = ", ".join(f"{col} = ?" for col in updates)
+            conn.execute(
+                f"UPDATE papers SET {set_clause} WHERE paper_id = ?",
+                [*updates.values(), existing["paper_id"]],
+            )
+            return "merged"
+        return "skipped"
 
     conn.execute(
         """INSERT INTO papers (
@@ -72,26 +208,26 @@ def _upsert_paper(conn: sqlite3.Connection, rec: dict[str, Any]) -> bool:
             rec.get("pmcid"),
             rec.get("pmid"),
             title,
-            (rec.get("authors") or "")[:4000],
-            int(rec["year"]) if str(rec.get("year") or "").isdigit() else None,
-            (rec.get("journal") or "").strip() or None,
-            (rec.get("journal_group") or rec.get("journal") or "Imported").strip(),
+            new_authors,
+            new_year,
+            new_journal,
+            new_jg,
             rec.get("issn"),
-            (rec.get("domain_tag") or "").strip() or None,
-            (rec.get("subtopic_tag") or "").strip() or None,
-            int(rec.get("cited_by_count") or 0),
+            new_domain,
+            new_subtopic,
+            new_cites,
             1 if rec.get("is_oa") else 0,
             rec.get("oa_status"),
             rec.get("oa_url"),
             rec.get("pdf_url"),
-            (rec.get("abstract") or "").strip() or None,
+            new_abstract,
             ft_source,
             ft_path,
             ft_chars,
             now_iso(),
         ),
     )
-    return True
+    return "inserted"
 
 
 def ingest_openalex(
@@ -124,6 +260,7 @@ def ingest_openalex(
     per_page = min(100, max(1, int(max_records)))
     fetched = 0
     inserted = 0
+    merged_existing = 0
     cursor = "*"
 
     while fetched < max_records:
@@ -168,8 +305,11 @@ def ingest_openalex(
                 "oa_url": oa.get("oa_url"),
                 "abstract": _reconstruct_openalex_abstract(w.get("abstract_inverted_index")),
             }
-            if _upsert_paper(conn, rec):
+            status = _upsert_paper(conn, rec)
+            if status == "inserted":
                 inserted += 1
+            elif status == "merged":
+                merged_existing += 1
             fetched += 1
             if fetched >= max_records:
                 break
@@ -180,7 +320,14 @@ def ingest_openalex(
         cursor = next_cursor
 
     conn.commit()
-    return {"source": "openalex", "query": query, "fetched": fetched, "inserted": inserted, "skipped_duplicates": fetched - inserted}
+    return {
+        "source": "openalex",
+        "query": query,
+        "fetched": fetched,
+        "inserted": inserted,
+        "merged_existing": merged_existing,
+        "skipped_duplicates": fetched - inserted - merged_existing,
+    }
 
 
 JATS_TAG_RE = re.compile(r"<[^>]+>")
@@ -218,6 +365,7 @@ def ingest_crossref(
     rows_per_page = min(100, max(1, int(max_records)))
     fetched = 0
     inserted = 0
+    merged_existing = 0
     offset = 0
 
     while fetched < max_records:
@@ -272,8 +420,11 @@ def ingest_crossref(
                 "oa_url": item.get("URL"),
                 "abstract": _clean_crossref_abstract(item.get("abstract")),
             }
-            if _upsert_paper(conn, rec):
+            status = _upsert_paper(conn, rec)
+            if status == "inserted":
                 inserted += 1
+            elif status == "merged":
+                merged_existing += 1
             fetched += 1
             if fetched >= max_records:
                 break
@@ -283,7 +434,14 @@ def ingest_crossref(
             break
 
     conn.commit()
-    return {"source": "crossref", "query": query, "fetched": fetched, "inserted": inserted, "skipped_duplicates": fetched - inserted}
+    return {
+        "source": "crossref",
+        "query": query,
+        "fetched": fetched,
+        "inserted": inserted,
+        "merged_existing": merged_existing,
+        "skipped_duplicates": fetched - inserted - merged_existing,
+    }
 
 
 RIS_LINE_RE = re.compile(r"^([A-Z0-9]{2})\s{1,2}-\s?(.*)$")
@@ -408,17 +566,27 @@ def ingest_file(
         raise ValueError(f"Unsupported file format: {suf} (use .bib, .ris, .csv, .json, or .jsonl)")
 
     inserted = 0
+    merged_existing = 0
     for r in rows:
         rec = dict(r)
         if domain_tag and not rec.get("domain_tag"):
             rec["domain_tag"] = domain_tag
         if journal_group and not rec.get("journal_group"):
             rec["journal_group"] = journal_group
-        if _upsert_paper(conn, rec):
+        status = _upsert_paper(conn, rec)
+        if status == "inserted":
             inserted += 1
+        elif status == "merged":
+            merged_existing += 1
 
     conn.commit()
-    return {"source": str(p.name), "total_rows": len(rows), "inserted": inserted, "skipped_duplicates": len(rows) - inserted}
+    return {
+        "source": str(p.name),
+        "total_rows": len(rows),
+        "inserted": inserted,
+        "merged_existing": merged_existing,
+        "skipped_duplicates": len(rows) - inserted - merged_existing,
+    }
 
 
 def _fetch_crossref_by_doi(doi: str, *, timeout: int = 15) -> dict[str, Any] | None:
@@ -466,6 +634,121 @@ def _fetch_crossref_by_doi(doi: str, *, timeout: int = 15) -> dict[str, Any] | N
     }
 
 
+def _is_pdf_boilerplate_line(line: str) -> bool:
+    s = re.sub(r"\s+", " ", (line or "")).strip()
+    if len(s) < 8:
+        return True
+    if _PDF_BOILERPLATE_RE.match(s) or _PDF_BOILERPLATE_SUBSTR_RE.search(s):
+        return True
+    # Filter email/URL heavy lines and pure uppercase short headers like "ORIGINAL RESEARCH"
+    if "@" in s and ("." in s.split("@", 1)[1]):
+        return True
+    if s.isupper() and len(s) <= 32:
+        return True
+    # Filter pure dates / month-year stamps like "12 January 2025"
+    if re.match(r"^(?:\d{1,2}\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,4}$", s, re.I):
+        return True
+    return False
+
+
+def _clean_pdf_metadata(
+    first_page: str,
+    second_page: str,
+    fulltext: str,
+    *,
+    meta_title: str = "",
+    meta_author: str = "",
+    fallback_stem: str = "document",
+) -> tuple[str, str, str, str | None]:
+    """Infer clean (title, authors, abstract, doi) from raw PDF text + embedded metadata."""
+    head_for_doi = (first_page + "\n" + second_page)[:8000]
+    doi_m = DOI_IN_TEXT_RE.search(head_for_doi)
+    doi = norm_doi(doi_m.group(1).rstrip(".,;:)")) if doi_m else None
+
+    clean_meta_title = re.sub(r"\s+", " ", meta_title or "").strip()
+    if (
+        len(clean_meta_title) < 10
+        or _PDF_BAD_META_TITLE_RE.match(clean_meta_title)
+        or _PDF_BOILERPLATE_SUBSTR_RE.search(clean_meta_title)
+        or clean_meta_title.lower() == fallback_stem.lower()
+    ):
+        clean_meta_title = ""
+
+    clean_meta_author = re.sub(r"\s+", " ", meta_author or "").strip()
+    if (
+        len(clean_meta_author) < 3
+        or _PDF_BAD_META_AUTHOR_RE.match(clean_meta_author)
+        or "http" in clean_meta_author.lower()
+    ):
+        clean_meta_author = ""
+
+    raw_lines = [re.sub(r"\s+", " ", ln).strip() for ln in first_page.splitlines() if ln.strip()]
+    # Only scan before Abstract/Introduction heading for title/author candidates
+    header_lines: list[str] = []
+    for ln in raw_lines[:40]:
+        if re.match(r"^(?:a\s*b\s*s\s*t\s*r\s*a\s*c\s*t|abstract|summary|1\.?\s+introduction|keywords?)\b", ln, re.I):
+            break
+        header_lines.append(ln)
+
+    candidates = [ln for ln in header_lines if not _is_pdf_boilerplate_line(ln)]
+    title_idx = -1
+    if clean_meta_title:
+        title = clean_meta_title[:240]
+    elif candidates:
+        # Prefer the first substantive title-like line (avoid short affiliation/city lines)
+        chosen_idx = 0
+        for idx, ln in enumerate(candidates[:6]):
+            if len(ln) >= 22 and not re.search(r"\b(university|institute|department|school of|hospital|laboratory)\b", ln, re.I):
+                chosen_idx = idx
+                break
+        title_parts = [candidates[chosen_idx]]
+        title_idx = chosen_idx
+        # Join wrapped 2nd title line if first line doesn't end with punctuation and 2nd line isn't authors/affiliation
+        if chosen_idx + 1 < len(candidates):
+            nxt = candidates[chosen_idx + 1]
+            if (
+                len(title_parts[0]) < 110
+                and not title_parts[0].endswith((".", "?", "!"))
+                and 12 <= len(nxt) <= 120
+                and "," not in nxt[:35]
+                and not re.search(r"\b(university|department|institute|orcid|correspond)\b", nxt, re.I)
+                and not re.match(r"^[A-Z][a-z]+\s+[A-Z][a-z]+(?:\s*[,*†‡1-9])", nxt)
+            ):
+                title_parts.append(nxt)
+                title_idx = chosen_idx + 1
+        title = " ".join(title_parts)[:240]
+    else:
+        title = fallback_stem.replace("_", " ").replace("-", " ").strip()
+
+    # Best-effort author line fallback when embedded PDF author metadata is blank/noisy
+    authors = clean_meta_author
+    if not authors and title_idx >= 0 and title_idx + 1 < len(candidates):
+        maybe_auth = candidates[title_idx + 1]
+        if (
+            6 <= len(maybe_auth) <= 180
+            and not re.search(r"\b(university|department|institute|college|school|abstract|introduction)\b", maybe_auth, re.I)
+            and ("," in maybe_auth or " and " in maybe_auth.lower() or re.match(r"^[A-Z][a-z]+(?:\s+[A-Z]\.?)?\s+[A-Z][a-z]+", maybe_auth))
+        ):
+            authors = re.sub(r"[*†‡§\d]+", "", maybe_auth).strip(" ,;")
+
+    # Extract abstract block or fall back to cleaned opening paragraphs
+    abs_m = re.search(
+        r"(?is)\babstract\b[\s:.-]*(.{80,2200}?)(?:\n\s*(?:keywords?|index terms|1\.?\s+introduction|introduction|highlights)\b|\n\n)",
+        first_page + "\n" + second_page,
+    )
+    if abs_m:
+        abstract = re.sub(r"\s+", " ", abs_m.group(1)).strip()[:2000]
+    else:
+        paragraphs = [
+            re.sub(r"\s+", " ", p).strip()
+            for p in re.split(r"\n\s*\n", first_page)
+            if len(p.strip()) >= 60 and not _PDF_BOILERPLATE_SUBSTR_RE.search(p)
+        ]
+        abstract = " ".join(paragraphs[:2])[:1600] if paragraphs else re.sub(r"\s+", " ", fulltext[:1200]).strip()
+
+    return title, authors, abstract, doi
+
+
 def _extract_pdf_metadata_and_text(pdf_path: Path) -> tuple[str, str, str, str, str | None]:
     """Extract (fulltext, title, authors, abstract, doi) from a local PDF via optional `pypdf`."""
     try:
@@ -487,38 +770,21 @@ def _extract_pdf_metadata_and_text(pdf_path: Path) -> tuple[str, str, str, str, 
             pages_txt.append(txt)
     fulltext = "\n\n".join(pages_txt).strip()
     first_page = pages_txt[0] if pages_txt else ""
+    second_page = pages_txt[1] if len(pages_txt) > 1 else ""
 
     meta = reader.metadata or {}
     meta_title = str(getattr(meta, "title", None) or meta.get("/Title") or "").strip() if hasattr(meta, "get") else ""
     meta_author = str(getattr(meta, "author", None) or meta.get("/Author") or "").strip() if hasattr(meta, "get") else ""
 
-    # 1. Extract DOI from first two pages (or fulltext head)
-    head_for_doi = "\n".join(pages_txt[:2])[:8000]
-    doi_m = DOI_IN_TEXT_RE.search(head_for_doi)
-    doi = norm_doi(doi_m.group(1).rstrip(".,;:)")) if doi_m else None
-
-    # 2. Infer title from PDF metadata or first meaningful line(s) of page 1
-    lines = [re.sub(r"\s+", " ", ln).strip() for ln in first_page.splitlines() if ln.strip()]
-    non_trivial = [ln for ln in lines if len(ln) >= 12 and not re.match(r"^(doi:|http|www\.|volume|issn|journal|article|\d+)$", ln, re.I)]
-    if meta_title and len(meta_title) >= 8 and meta_title.lower() not in {"untitled", "document", pdf_path.stem.lower()}:
-        title = re.sub(r"\s+", " ", meta_title).strip()
-    elif non_trivial:
-        title = non_trivial[0][:240]
-    else:
-        title = pdf_path.stem.replace("_", " ").replace("-", " ").strip()
-
-    # 3. Extract abstract block or fall back to opening paragraphs
-    abs_m = re.search(
-        r"(?is)\babstract\b[\s:.-]*(.{80,2200}?)(?:\n\s*(?:keywords?|index terms|1\.?\s+introduction|introduction)\b|\n\n)",
-        first_page + "\n" + (pages_txt[1] if len(pages_txt) > 1 else ""),
+    title, authors, abstract, doi = _clean_pdf_metadata(
+        first_page,
+        second_page,
+        fulltext,
+        meta_title=meta_title,
+        meta_author=meta_author,
+        fallback_stem=pdf_path.stem,
     )
-    if abs_m:
-        abstract = re.sub(r"\s+", " ", abs_m.group(1)).strip()[:2000]
-    else:
-        paragraphs = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n", first_page) if len(p.strip()) >= 60]
-        abstract = " ".join(paragraphs[:2])[:1600] if paragraphs else re.sub(r"\s+", " ", fulltext[:1200]).strip()
-
-    return fulltext, title, meta_author, abstract, doi
+    return fulltext, title, authors, abstract, doi
 
 
 def ingest_pdf_dir(
@@ -553,6 +819,7 @@ def ingest_pdf_dir(
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     inserted = 0
+    merged_existing = 0
     skipped_duplicates = 0
     enriched = 0
     errors: list[dict[str, str]] = []
@@ -613,8 +880,11 @@ def ingest_pdf_dir(
                 "fulltext_path": rel_path,
                 "fulltext_chars": ft_chars,
             }
-            if _upsert_paper(conn, rec):
+            status = _upsert_paper(conn, rec)
+            if status == "inserted":
                 inserted += 1
+            elif status == "merged":
+                merged_existing += 1
             else:
                 skipped_duplicates += 1
         except Exception as exc:
@@ -626,6 +896,7 @@ def ingest_pdf_dir(
         "pdf_dir": str(src_dir),
         "total_pdfs": len(pdf_files),
         "inserted": inserted,
+        "merged_existing": merged_existing,
         "skipped_duplicates": skipped_duplicates,
         "crossref_enriched": enriched,
         "errors": errors,

@@ -1,4 +1,4 @@
-# PaperLens（中文说明 · v0.5.0 普适科研开源版）
+# PaperLens（中文说明 · v0.5.1 普适科研开源版）
 
 [![CI](https://github.com/YuanYuan613/paperlens/actions/workflows/ci.yml/badge.svg)](https://github.com/YuanYuan613/paperlens/actions/workflows/ci.yml)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25868626.svg)](https://doi.org/10.5281/zenodo.25868626)
@@ -8,7 +8,7 @@
 [![Dependencies: Zero](https://img.shields.io/badge/dependencies-zero%20stdlib%20only-brightgreen.svg)](#快速上手与常用命令)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 
-**零依赖本地科研文献库、系统综述与文献计量工具包：直接导入本地 PDF 文件夹、Zotero / EndNote（`.ris`/`.bib`）与 OpenAlex / Crossref，原生支持中文全文检索、PRISMA 证据矩阵导出、团队 Excel/飞书多维评分协作，以及一键生成全中文离线交互式 HTML 科研分析看板（不会命令行也可直接点上方 Colab 一键运行）。**
+**给 Zotero 文献库和本地 PDF 装上一个零依赖科研分析引擎：内置本地可视化网页端（`paperlens serve` 拖拽即用）、真·PDF 正文全文检索（中英文免分词库）、Zotero 题录 + PDF 智能合并、13 大学科画像、PRISMA 证据矩阵导出与单文件离线 HTML 交互看板。**
 
 [English README](./README.md) · [**在线体验中文交互看板 (Live Demo)**](https://yuanyuan613.github.io/paperlens/sample_observatory_zh.html) · [**零命令行 Colab 在线体验**](https://colab.research.google.com/github/YuanYuan613/paperlens/blob/main/notebooks/PaperLens_Quickstart_Colab.ipynb) · [Live Demo (EN)](https://yuanyuan613.github.io/paperlens/sample_observatory.html) · [**中文完整使用指南 (`docs/USER_GUIDE_ZH.md`)**](./docs/USER_GUIDE_ZH.md) · [方法学与统计公式规范](./docs/METHODOLOGY.md) · [社区学科模板指南](./docs/CONTRIBUTING_PROFILES.md) · [更新日志](./CHANGELOG.md)
 
@@ -36,26 +36,23 @@
 
 ---
 
-## v0.5.0 科研级核心能力
+## v0.5.1 科研级核心能力
 
-1. **真·通用多源文献导入（本地 PDF 文件夹 + API + 题录文件，`ingest.py`）**
-   - **本地 PDF 文件夹批量导入（`--pdf-dir`）**：安装可选组件 `pip install "paperlens[pdf]"` 后，直接扫描本地 `*.pdf`（支持 `--recursive`），自动提取全文并缓存到章节切片流水线、正则识别首页 DOI，可选 `--crossref-enrich` 联网自动补全作者/期刊/年份/被引数；
-   - 零依赖调用 **OpenAlex 开放学术 API** 与 **Crossref Works API**，原生解析本地 **BibTeX (`.bib`) / RIS (`.ris`) / CSV / JSON / JSONL**（无缝衔接 Zotero、EndNote、WoS、Scopus）；
-   - 自动按 DOI 与规范化标题/哈希幂等去重，支持 `--analyze` 一条命令完成建库、分析、6 维评分与 FTS5 索引构建。
-2. **零依赖中文 / 多语言全文检索（`--fts-tokenizer trigram` & `rebuild-fts`）**
-   - 利用 SQLite 3.34+ 原生 `trigram` 分词器，**无需安装 jieba 或任何第三方 NLP 库**，直接支持连续中文子串检出，并对 1–2 字短词自动降级到 `LIKE` 精确匹配；
-   - 老库随时可通过 `paperlens rebuild-fts --db my_papers.sqlite --fts-tokenizer trigram` 无损切换分词器。
-3. **跨学科社区模板库 + 团队 CSV 多维评分协作（`examples/profiles/` & `export/import-dimensions`）**
-   - 除内置 5 大领域画像外，仓库 `examples/profiles/` 开箱即用提供 **8 套热门主流学科 JSON 模板**：**生物医学与临床试验**（`biomedicine_clinical.json`）、**经济学与因果推断**（`economics_causal.json`）、**材料与化学储能**（`materials_chemistry.json`）、**心理学与教育学**（`psychology_education.json`）、**管理学与商科/信息系统**（`management_business.json`）、**机械/机器人/电气与能源工程**（`engineering_energy_robotics.json`）、**环境科学/气候与遥感**（`environmental_climate.json`）、**法学/政治学与公共政策**（`law_public_policy.json`），共覆盖 **13 大学科门类**；
+1. **零依赖本地浏览器工作台（`paperlens serve`，小白也能鼠标拖拽用）**
+   - 仅用 Python 内置 `http.server` 启动纯本地网页端（127.0.0.1，数据永不上传云端），支持**直接拖入 `.pdf` / Zotero `.ris` / `.bib` / `.csv`**、一键拉取 OpenAlex、一键执行多学科分析与全文索引、毫秒级关键词检索（高亮命中片段 + 弹窗查看 `--explain` 规则溯源），并一键打开或下载离线交互看板。
+2. **真·通用多源文献导入 + Zotero/PDF 智能合并（`ingest.py`）**
+   - **Zotero 题录 + 本地 PDF 自动合体**：先导入 `.ris`/`.bib` 再扫本地 `--pdf-dir`（或反过来），只要 DOI 或规范化标题匹配，自动将 `fulltext_path`、正文字数与缺失摘要/作者回填到同一条记录中（返回 `merged_existing` 计数），不再当作重复记录跳过；
+   - **本地 PDF 离线元数据清洗**：自动过滤 ScienceDirect/Elsevier/Springer/arXiv 页眉、下载版权声明与 URL 等噪音行，不联网也能提取干净的标题与作者；可选 `--crossref-enrich` 联网补全期刊、年份与被引数；
+   - 零依赖调用 **OpenAlex 开放学术 API** 与 **Crossref Works API**，原生解析 **BibTeX / RIS / CSV / JSON / JSONL**。
+3. **真·PDF 正文 FTS5 全文检索（英文 `porter` + 零依赖中文 `trigram`）**
+   - `papers_fts` 现已将剔除 References 后的 **PDF 正文内容（`fulltext_body`）** 直接编入 SQLite FTS5 索引（默认开启，也可加 `--no-fulltext-index` 缩小体积），正文独有方法词、数据集名或公式术语皆可毫秒命中并高亮片段；
+   - 利用 SQLite 3.34+ 原生 `trigram` 分词器，**无需安装 jieba 或任何第三方 NLP 库**即可直接搜索中文子串（1–2 字短词自动回退 `LIKE`）。
+4. **13 大主流学科画像 + 团队 CSV 多维评分协作（`examples/profiles/` & `export/import-dimensions`）**
+   - 内置 5 大核心画像 + `examples/profiles/` 开箱即用 **8 套热门主流学科 JSON 模板**（生物医学、经济学因果推断、材料化学、心理学/教育学、管理/商科、机械/机器人/能源工程、环境/气候、法学/公共政策），共覆盖 **13 大学科门类**；
    - 支持 `export-dimensions-template` 导出 UTF-8 BOM 表格（Excel / 飞书 / Notion 打开不乱码，支持 `--blank` 盲审模式）以及 `import-dimensions` 批量写回人工核验分（自动标记 `source_layer='manual'`，永远覆盖自动分）。
-4. **全中文 / 英文离线交互式科研可视化看板（`dashboard --lang zh|en`）**
-   - 单文件、零 CDN、断网即用，双击 `.html` 在浏览器中直接交互；
-   - 内置 **5 张核心 KPI 卡**（文献量、全文覆盖率与置信度、h/g 指数、全文开源率 Wilson 95% CI、**Pielou 均匀度 $J'$ 与香农熵 $H'$**）与 **5 张高清矢量 SVG 图表**（五大领域分布、历年发文与开源演进、各学科验证等级 L0–L4 堆叠占比、高频研究方法家族 Top 8、以及**基于 `paper_dimensions` 的多维科研质量雷达图**）；
-   - 支持关键词实时检索、多维筛选与排序，以及网页内**一键复制 BibTeX** 与**一键导出 UTF-8 CSV**。
-5. **`--explain` 规则溯源、统计推断引擎与金标准验证（`explain` / `report` / `evaluate` / `benchmark`）**
-   - `paperlens explain` 逐条展示命中正则、章节作用域、原文片段与置信度拆解，且验证等级提取内置否定词保护；
-   - 统计引擎覆盖 **Wilson 95% CI**、**h/g 指数**、**中位数/IQR**、**香农熵 $H'$ 与 Pielou 均匀度 $J'$**、**双比例 $z$ 检验 + 双侧精确 Fisher 检验**（小样本自动预警）；
-   - `evaluate` 支持 **Accuracy、Macro-F1、Cohen's $\kappa$、线性/二次加权有序 $\kappa_w$、MAE**，内置 25 篇多学科演示金标准集（领域路由准确率 96%，开源仓库检测 $F_1=1.0$，纯摘要验证阶梯 $\kappa_w=0.651$）。
+5. **全中文 / 英文离线交互式看板 + 规则溯源与统计引擎（`dashboard` / `explain` / `report` / `evaluate`）**
+   - 单文件、零 CDN、断网即用，含 5 张 KPI 卡、5 张矢量 SVG 图表（含 6 维雷达图）、实时检索筛选与一键导出 BibTeX/CSV；
+   - `paperlens explain` 逐条展示命中正则、章节作用域、原文片段与置信度拆解，内置否定词保护；统计引擎覆盖 **Wilson 95% CI**、**h/g 指数**、**中位数/IQR**、**香农熵 $H'$ 与 Pielou 均匀度 $J'$**、**双比例 $z$ 检验 + 双侧精确 Fisher 检验** 与 **Cohen's $\kappa$ / 加权有序 $\kappa_w$**。
 
 ---
 
@@ -81,36 +78,41 @@ pip install -e .
 ### 2. 常用科研工作流
 
 ```bash
-# 1. 从本地 PDF 文件夹一键导入并自动提取 DOI + 章节切片 + 分析
+# 0. 最省心：直接启动零依赖本地网页端（浏览器拖拽导入 PDF / Zotero .ris / .bib，一键分析看看板）
+paperlens serve --db my_papers.sqlite
+
+# 1. Zotero 题录 + 本地 PDF 黄金组合：同 DOI/同标题自动合并补全全文，不会重复建档
+paperlens ingest --db my_papers.sqlite --file my_zotero.ris --fts-tokenizer trigram
 paperlens ingest --db my_papers.sqlite --pdf-dir ./my_pdfs/ --recursive --crossref-enrich --analyze
 
-# 2. 中文 / 多语言文献库：启用零依赖 trigram 分词器（随时也可对老库 rebuild-fts）
-paperlens ingest --db cn_papers.sqlite --file my_zotero.ris --fts-tokenizer trigram --analyze
-paperlens rebuild-fts --db cn_papers.sqlite --fts-tokenizer trigram
-paperlens search --db cn_papers.sqlite "医院疏散" --limit 10
+# 2. 中文 / 多语言真·全文检索（标题 + 摘要 + PDF 正文一键搜）
+paperlens rebuild-fts --db my_papers.sqlite --fts-tokenizer trigram
+paperlens search --db my_papers.sqlite "因果推断" --limit 10
 
 # 3. 团队多维评分协作：导出 Excel/飞书表格 -> 人工打分 -> 批量写回（manual > auto）
 paperlens export-dimensions-template --db my_papers.sqlite --framework paperlens_6d -o outputs/to_review.csv
 paperlens import-dimensions --db my_papers.sqlite --file outputs/to_review.csv --framework paperlens_6d
 
-# 4. 使用社区跨学科模板（生物医学 / 经济学因果推断 / 材料化学）
+# 4. 使用社区跨学科模板（13 大主流学科覆盖，examples/profiles/ 下含 8 套 JSON 模板）
 paperlens analyze --db my_papers.sqlite --profiles-config examples/profiles/biomedicine_clinical.json
 
 # 5. 生成全中文离线交互式可视化看板（含 5 张矢量图 + 多维雷达图）
 paperlens dashboard --db data/sample_db.sqlite --lang zh -o outputs/observatory_zh.html
 
 # 6. 规则溯源 & 统计报告（Wilson 95% CI, h/g 指数, z 检验 + Fisher 精确检验）
-paperlens explain --db data/sample_db.sqlite "doi:10.1016/j.ssci.2019.01.008"
+paperlens explain --db data/sample_db.sqlite "doi:10.1038/s41586-025-09422-z"
 paperlens report --db data/sample_db.sqlite --out-dir outputs --prefix report
 ```
 
 ---
 
-## 适用边界与语言说明（FAQ 速查）
+## 适用边界与方法学说明（FAQ 速查）
 
-- **中文 / 多语言检索**：默认 `porter` 分词器面向英文及空格分词语言；如需直接搜索中文/日文/韩文文献，只需在 `ingest`、`analyze` 或 `rebuild-fts` 时加上 `--fts-tokenizer trigram`（SQLite 3.34+ 原生零依赖支持，1–2 字短词自动回退 `LIKE`）。
-- **自定义学科模板**：无需改动源码，可直接复用 `examples/profiles/` 下的 JSON 模板，或按 [`docs/CONTRIBUTING_PROFILES.md`](./docs/CONTRIBUTING_PROFILES.md) 编写并提交新学科 PR。
-- **统计边界说明**：内置 25 篇金标准样本（`data/gold_sample.jsonl`）仅用于功能回归测试与方法演示，不代表各学科总体泛化精度；用于正式文献计量或综述论文时建议按目标领域另建人工验证集。
+- **自动分类与 6 维评分的定位**：PaperLens 自动生成的验证等级（`L0–L4`）和 6 维分数是**可追溯的辅助筛查与待人工核验指标**，而不是替代同行评审的“客观打分”。每条结果均可通过 `paperlens explain` 查看命中的具体规则与原文片段，并支持团队 CSV 写回人工覆盖（`manual > auto`）。
+- **先验标签 vs 零先验盲测边界**：内置 25 篇金标准样本（`data/gold_sample.jsonl`）仅用于功能回归测试与演示，且演示库中包含来源领域/期刊先验（因此领域路由达 96%）；面对完全无领域标签的新杂合文献库，零先验盲测准确率会低于带先验场景。用于正式文献计量或系统综述论文时，建议按目标领域另建人工验证集并跑 `paperlens evaluate`。
+- **真·全文检索与体积控制**：默认将剔除 References 后的 PDF 正文编入 `papers_fts.fulltext_body`；如库内 PDF 数量极多且仅需按标题/摘要检索以控制数据库体积，可在 `analyze` / `rebuild-fts` 时传入 `--no-fulltext-index`。
+- **中文 / 多语言检索**：默认 `porter` 分词器面向英文；搜索中文/日文/韩文文献时，在 `ingest`、`analyze` 或 `rebuild-fts` 中加上 `--fts-tokenizer trigram`（SQLite 3.34+ 原生零依赖支持，1–2 字短词自动回退 `LIKE`）。
+- **自定义学科模板**：无需改动源码，可直接复用 `examples/profiles/` 下的 8 套主流学科 JSON 模板，或按 [`docs/CONTRIBUTING_PROFILES.md`](./docs/CONTRIBUTING_PROFILES.md) 编写并提交新学科 PR。
 
 ---
 
