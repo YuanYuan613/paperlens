@@ -1,0 +1,404 @@
+"""Unified CLI entrypoint for PaperLens (`paperlens <command>`)."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import __version__
+from .analyzer import run_batch_analysis
+from .analytics import compute_corpus_analytics, render_analytics_markdown, save_analytics_outputs
+from .benchmark import benchmark_manuscript, render_benchmark_markdown
+from .dashboard import write_dashboard
+from .evaluate import evaluate_against_gold, render_evaluation_markdown
+from .exports import fetch_records_for_export, save_citation_export
+from .maintenance import build_sanitized_sample_db, export_csv_json, run_doctor
+from .profiles import PROFILES
+from .retrieval import search_papers
+from .schema import connect, ensure_schema, now_iso
+
+
+def _ensure_utf8_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8")
+            except Exception:
+                pass
+
+
+def cmd_analyze(args: argparse.Namespace) -> int:
+    db_path = Path(args.db)
+    conn = connect(db_path, readonly=False)
+    try:
+        summary = run_batch_analysis(
+            conn,
+            db_path,
+            profile_override=args.profile,
+            domain_filter=args.domain,
+            limit=args.limit,
+            rebuild_fts=not args.no_fts,
+        )
+    finally:
+        conn.close()
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_search(args: argparse.Namespace) -> int:
+    conn = connect(args.db, readonly=True)
+    try:
+        hits = search_papers(
+            conn,
+            args.query,
+            profile=args.profile,
+            journal=args.journal,
+            domain=args.domain,
+            method=args.method,
+            year_min=args.year_min,
+            year_max=args.year_max,
+            tier_min=args.tier_min,
+            tier_max=args.tier_max,
+            fulltext_only=args.fulltext,
+            code_only=args.code_only,
+            limit=args.limit,
+        )
+    finally:
+        conn.close()
+
+    if args.json:
+        print(
+            json.dumps(
+                [
+                    {
+                        "paper_id": h.paper_id,
+                        "score": h.score,
+                        "year": h.year,
+                        "journal": h.journal,
+                        "profile": h.profile_id,
+                        "method": h.method_primary,
+                        "tier": h.validation_tier,
+                        "fulltext": h.has_fulltext,
+                        "citations": h.cited_by_count,
+                        "doi": h.doi,
+                        "title": h.title,
+                        "snippet": h.snippet,
+                    }
+                    for h in hits
+                ],
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    print(f"Found {len(hits)} matching papers:\n")
+    for idx, h in enumerate(hits, 1):
+        ft = "FT" if h.has_fulltext else "AB"
+        tier_s = f"L{h.validation_tier}" if h.validation_tier is not None else "-"
+        print(
+            f"{idx:2d}. [{h.year or '----'}] ({ft} | {tier_s} | {h.profile_id or '-'} | score={h.score}) "
+            f"{h.journal or h.journal_group}"
+        )
+        print(f"    {h.title}")
+        print(f"    Method: {h.method_primary or '-'} | Cites: {h.cited_by_count} | DOI: {h.doi or '-'}")
+        if h.snippet:
+            print(f"    Snippet: {h.snippet[:180]}")
+    return 0
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    conn = connect(args.db, readonly=True)
+    try:
+        report = compute_corpus_analytics(
+            conn,
+            profile_filter=args.profile,
+            journal_filter=args.journal,
+        )
+    finally:
+        conn.close()
+
+    if args.out_dir:
+        json_p, md_p = save_analytics_outputs(report, Path(args.out_dir), prefix=args.prefix)
+        print(f"Saved JSON report: {json_p}")
+        print(f"Saved Markdown report: {md_p}")
+    else:
+        print(render_analytics_markdown(report))
+    return 0
+
+
+def cmd_benchmark(args: argparse.Namespace) -> int:
+    conn = connect(args.db, readonly=True)
+    try:
+        result = benchmark_manuscript(
+            conn,
+            args.manuscript,
+            target_journal=args.journal,
+            profile_override=args.profile,
+            supplement_path=args.supplement,
+            top_k=args.top_k,
+        )
+    finally:
+        conn.close()
+
+    md = render_benchmark_markdown(result)
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(md, encoding="utf-8")
+        print(f"Saved benchmark report: {out_path}")
+    else:
+        print(md)
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    db_path = Path(args.db)
+    conn = connect(db_path, readonly=True)
+    try:
+        diag = run_doctor(conn, db_path)
+    finally:
+        conn.close()
+    print(json.dumps(diag, ensure_ascii=False, indent=2))
+    return 0 if diag["status"] == "healthy" else 2
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    conn = connect(args.db, readonly=True)
+    try:
+        count = export_csv_json(
+            conn,
+            args.out,
+            fmt=args.format,
+            profile=args.profile,
+            journal=args.journal,
+            fulltext_only=args.fulltext,
+        )
+    finally:
+        conn.close()
+    print(f"Exported {count} records -> {args.out}")
+    return 0
+
+
+def cmd_override(args: argparse.Namespace) -> int:
+    conn = connect(args.db, readonly=False)
+    try:
+        ensure_schema(conn, with_fts=False)
+        conn.execute(
+            """INSERT OR REPLACE INTO manual_overrides
+               (paper_id, field_name, field_value, note, updated_at)
+               VALUES (?,?,?,?,?)""",
+            (args.paper_id, args.field, args.value, args.note or "", now_iso()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    print(f"Saved manual override: {args.paper_id} -> {args.field} = {args.value}")
+    return 0
+
+
+def cmd_make_sample(args: argparse.Namespace) -> int:
+    info = build_sanitized_sample_db(args.source_db, args.target_db, per_profile=args.per_profile)
+    print(json.dumps(info, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_cite(args: argparse.Namespace) -> int:
+    conn = connect(args.db, readonly=True)
+    try:
+        records = fetch_records_for_export(
+            conn,
+            query=args.query,
+            profile=args.profile,
+            journal=args.journal,
+            domain=args.domain,
+            year_min=args.year_min,
+            year_max=args.year_max,
+            tier_min=args.tier_min,
+            tier_max=args.tier_max,
+            fulltext_only=args.fulltext,
+            code_only=args.code_only,
+            limit=args.limit,
+        )
+    finally:
+        conn.close()
+    saved = save_citation_export(records, args.out, args.format)
+    print(f"Exported {len(records)} studies ({args.format}) -> {saved}")
+    return 0
+
+
+def cmd_dashboard(args: argparse.Namespace) -> int:
+    conn = connect(args.db, readonly=True)
+    try:
+        out_p = write_dashboard(conn, args.out, title=args.title, max_rows=args.max_rows)
+    finally:
+        conn.close()
+    print(f"Generated standalone offline HTML dashboard -> {out_p}")
+    return 0
+
+
+def cmd_evaluate(args: argparse.Namespace) -> int:
+    db_path = Path(args.db)
+    conn = connect(db_path, readonly=True)
+    try:
+        ev = evaluate_against_gold(conn, db_path, args.gold)
+    finally:
+        conn.close()
+    if args.json:
+        print(json.dumps(ev, ensure_ascii=False, indent=2))
+    else:
+        md = render_evaluation_markdown(ev)
+        if args.out:
+            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.out).write_text(md, encoding="utf-8")
+            print(f"Saved evaluation report -> {args.out}")
+        else:
+            print(md)
+    return 0
+
+
+def cmd_profiles(_args: argparse.Namespace) -> int:
+    for pid, prof in PROFILES.items():
+        print(f"- {pid}: {prof.display_name}")
+        print(f"  {prof.description}")
+        print(f"  Domain tags: {', '.join(prof.domain_tags)}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        prog="paperlens",
+        description="PaperLens: Multi-domain local academic paper analyzer, hybrid search & empirical benchmarker.",
+    )
+    ap.add_argument("--version", action="version", version=f"paperlens {__version__}")
+    sub = ap.add_subparsers(dest="command", required=True)
+
+    # profiles
+    p_prof = sub.add_parser("profiles", help="List built-in multi-domain analysis profiles")
+    p_prof.set_defaults(func=cmd_profiles)
+
+    # analyze
+    p_an = sub.add_parser("analyze", help="Run non-destructive multi-domain analysis & build FTS5 index")
+    p_an.add_argument("--db", required=True, help="Path to SQLite database")
+    p_an.add_argument("--profile", choices=sorted(PROFILES), default=None, help="Force a specific profile")
+    p_an.add_argument("--domain", default=None, help="Only analyze a specific domain_tag or journal_group substring")
+    p_an.add_argument("--limit", type=int, default=None, help="Analyze only top N papers (for quick testing)")
+    p_an.add_argument("--no-fts", action="store_true", help="Skip rebuilding FTS5 search index")
+    p_an.set_defaults(func=cmd_analyze)
+
+    # search
+    p_s = sub.add_parser("search", help="Hybrid FTS5 BM25 + faceted search")
+    p_s.add_argument("--db", required=True, help="Path to SQLite database")
+    p_s.add_argument("query", nargs="?", default="", help="Search query (FTS5 / natural text)")
+    p_s.add_argument("--profile", choices=sorted(PROFILES), default=None)
+    p_s.add_argument("--journal", "-j", default=None)
+    p_s.add_argument("--domain", "-d", default=None)
+    p_s.add_argument("--method", "-m", default=None)
+    p_s.add_argument("--year-min", type=int, default=None)
+    p_s.add_argument("--year-max", type=int, default=None)
+    p_s.add_argument("--tier-min", type=int, default=None)
+    p_s.add_argument("--tier-max", type=int, default=None)
+    p_s.add_argument("--fulltext", action="store_true")
+    p_s.add_argument("--code-only", action="store_true")
+    p_s.add_argument("--limit", "-n", type=int, default=15)
+    p_s.add_argument("--json", action="store_true")
+    p_s.set_defaults(func=cmd_search)
+
+    # report
+    p_r = sub.add_parser("report", help="Generate cross-domain analytics, trends & gap report")
+    p_r.add_argument("--db", required=True)
+    p_r.add_argument("--profile", choices=sorted(PROFILES), default=None)
+    p_r.add_argument("--journal", default=None)
+    p_r.add_argument("--out-dir", default=None, help="Write JSON + Markdown report to directory")
+    p_r.add_argument("--prefix", default="corpus_analytics")
+    p_r.set_defaults(func=cmd_report)
+
+    # benchmark
+    p_b = sub.add_parser("benchmark", help="Benchmark a local manuscript against published venue baselines")
+    p_b.add_argument("--db", required=True)
+    p_b.add_argument("manuscript", help="Path to local Markdown/text manuscript")
+    p_b.add_argument("--journal", "-j", default="", help="Target journal name")
+    p_b.add_argument("--profile", choices=sorted(PROFILES), default=None)
+    p_b.add_argument("--supplement", default=None, help="Optional supplementary file for desk checks")
+    p_b.add_argument("--top-k", type=int, default=10)
+    p_b.add_argument("--out", "-o", default=None, help="Output Markdown report path")
+    p_b.set_defaults(func=cmd_benchmark)
+
+    # doctor
+    p_doc = sub.add_parser("doctor", help="Audit SQLite integrity, fulltext paths, duplicates & coverage")
+    p_doc.add_argument("--db", required=True)
+    p_doc.set_defaults(func=cmd_doctor)
+
+    # export
+    p_ex = sub.add_parser("export", help="Export public bibliographic + v2 analysis records to CSV/JSON")
+    p_ex.add_argument("--db", required=True)
+    p_ex.add_argument("--out", "-o", required=True)
+    p_ex.add_argument("--format", choices=("csv", "json"), default="csv")
+    p_ex.add_argument("--profile", choices=sorted(PROFILES), default=None)
+    p_ex.add_argument("--journal", default=None)
+    p_ex.add_argument("--fulltext", action="store_true")
+    p_ex.set_defaults(func=cmd_export)
+
+    # override
+    p_ov = sub.add_parser("override", help="Save a manual label override (always takes precedence over auto)")
+    p_ov.add_argument("--db", required=True)
+    p_ov.add_argument("--paper-id", required=True)
+    p_ov.add_argument("--field", required=True, choices=("method_primary", "validation_tier", "validation_label", "primary_outcome", "claim_calibration"))
+    p_ov.add_argument("--value", required=True)
+    p_ov.add_argument("--note", default="")
+    p_ov.set_defaults(func=cmd_override)
+
+    # cite (BibTeX / RIS / PRISMA Evidence Matrix)
+    p_ci = sub.add_parser("cite", help="Export filtered studies as BibTeX, RIS, CSV, or PRISMA Evidence Matrix")
+    p_ci.add_argument("--db", required=True)
+    p_ci.add_argument("query", nargs="?", default="", help="Optional FTS5 / keyword filter")
+    p_ci.add_argument("--format", choices=("bib", "ris", "matrix", "csv"), default="bib")
+    p_ci.add_argument("--out", "-o", required=True)
+    p_ci.add_argument("--profile", choices=sorted(PROFILES), default=None)
+    p_ci.add_argument("--journal", "-j", default=None)
+    p_ci.add_argument("--domain", "-d", default=None)
+    p_ci.add_argument("--year-min", type=int, default=None)
+    p_ci.add_argument("--year-max", type=int, default=None)
+    p_ci.add_argument("--tier-min", type=int, default=None)
+    p_ci.add_argument("--tier-max", type=int, default=None)
+    p_ci.add_argument("--fulltext", action="store_true")
+    p_ci.add_argument("--code-only", action="store_true")
+    p_ci.add_argument("--limit", "-n", type=int, default=50)
+    p_ci.set_defaults(func=cmd_cite)
+
+    # dashboard (offline zero-CDN interactive HTML observatory)
+    p_dash = sub.add_parser("dashboard", help="Build a standalone offline HTML interactive research observatory")
+    p_dash.add_argument("--db", required=True)
+    p_dash.add_argument("--out", "-o", required=True, help="Output HTML file path")
+    p_dash.add_argument("--title", default="PaperLens Research Observatory")
+    p_dash.add_argument("--max-rows", type=int, default=1200)
+    p_dash.set_defaults(func=cmd_dashboard)
+
+    # evaluate (gold-standard validation with Cohen's kappa, weighted kappa & macro-F1)
+    p_ev = sub.add_parser("evaluate", help="Evaluate automated labels against a human-annotated gold set (JSONL/CSV)")
+    p_ev.add_argument("--db", required=True)
+    p_ev.add_argument("--gold", required=True, help="Path to gold-standard annotations (.jsonl, .json, or .csv)")
+    p_ev.add_argument("--out", "-o", default=None, help="Optional Markdown output path")
+    p_ev.add_argument("--json", action="store_true")
+    p_ev.set_defaults(func=cmd_evaluate)
+
+    # make-sample
+    p_ms = sub.add_parser("make-sample", help="Build a sanitized, copyright-safe demo SQLite DB for GitHub")
+    p_ms.add_argument("--source-db", required=True)
+    p_ms.add_argument("--target-db", required=True)
+    p_ms.add_argument("--per-profile", type=int, default=30)
+    p_ms.set_defaults(func=cmd_make_sample)
+
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    _ensure_utf8_stdio()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

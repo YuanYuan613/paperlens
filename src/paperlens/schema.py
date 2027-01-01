@@ -1,0 +1,248 @@
+"""SQLite schema management, non-destructive layering, and connection utilities."""
+from __future__ import annotations
+
+import hashlib
+import re
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+
+BASE_SCHEMA_SQL = """
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS papers (
+    paper_id TEXT PRIMARY KEY,
+    doi TEXT UNIQUE,
+    openalex_id TEXT,
+    pmcid TEXT,
+    pmid TEXT,
+    title TEXT NOT NULL,
+    authors TEXT,
+    year INTEGER,
+    journal TEXT,
+    journal_group TEXT,
+    issn TEXT,
+    domain_tag TEXT,
+    subtopic_tag TEXT,
+    cited_by_count INTEGER DEFAULT 0,
+    is_oa INTEGER DEFAULT 0,
+    oa_status TEXT,
+    oa_url TEXT,
+    pdf_url TEXT,
+    abstract TEXT,
+    fulltext_source TEXT DEFAULT 'none',
+    fulltext_path TEXT,
+    fulltext_chars INTEGER DEFAULT 0,
+    imported_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS distillations (
+    paper_id TEXT PRIMARY KEY REFERENCES papers(paper_id) ON DELETE CASCADE,
+    method_family TEXT,
+    spatial_setting TEXT,
+    vv_level INTEGER,
+    vv_evidence TEXT,
+    safety_endpoint TEXT,
+    theoretical_anchor TEXT,
+    causal_design TEXT,
+    sensitivity_analysis TEXT,
+    open_science_status TEXT,
+    code_repo_mentioned INTEGER DEFAULT 0,
+    ethics_irb_mentioned INTEGER DEFAULT 0,
+    admitted_limitations TEXT,
+    claim_tone TEXT,
+    core_contribution TEXT,
+    distill_source TEXT,
+    distilled_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS review_benchmarks (
+    benchmark_id TEXT PRIMARY KEY,
+    target_journal TEXT,
+    topic_filter TEXT,
+    paper_count INTEGER,
+    fulltext_count INTEGER,
+    summary_json TEXT,
+    created_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_papers_domain ON papers(domain_tag);
+CREATE INDEX IF NOT EXISTS idx_papers_journal ON papers(journal);
+CREATE INDEX IF NOT EXISTS idx_papers_year ON papers(year);
+CREATE INDEX IF NOT EXISTS idx_papers_ft ON papers(fulltext_source);
+CREATE INDEX IF NOT EXISTS idx_distill_vv ON distillations(vv_level);
+"""
+
+# PaperLens v2 extension tables — strictly additive, never mutating legacy tables/views.
+EXTENSION_SCHEMA_SQL = """
+-- Multi-domain, non-destructive analysis table (preserves manual/curated legacy distillations)
+CREATE TABLE IF NOT EXISTS paper_analyses (
+    paper_id TEXT NOT NULL REFERENCES papers(paper_id) ON DELETE CASCADE,
+    profile_id TEXT NOT NULL,
+    analyzer_version TEXT NOT NULL,
+    evidence_scope TEXT NOT NULL,
+    method_primary TEXT,
+    method_tags_json TEXT,
+    validation_tier INTEGER,
+    validation_label TEXT,
+    validation_evidence TEXT,
+    primary_outcome TEXT,
+    theoretical_lens TEXT,
+    causal_or_design TEXT,
+    sensitivity_rigor TEXT,
+    open_science_tier TEXT,
+    code_repo_detected INTEGER DEFAULT 0,
+    code_urls_json TEXT,
+    ethics_irb_detected INTEGER DEFAULT 0,
+    limitations_json TEXT,
+    claim_calibration TEXT,
+    domain_metrics_json TEXT,
+    evidence_snippets_json TEXT,
+    confidence REAL DEFAULT 0.0,
+    source_layer TEXT DEFAULT 'auto',
+    analyzed_at TEXT NOT NULL,
+    PRIMARY KEY (paper_id, profile_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_analyses_profile ON paper_analyses(profile_id);
+CREATE INDEX IF NOT EXISTS idx_analyses_method ON paper_analyses(method_primary);
+CREATE INDEX IF NOT EXISTS idx_analyses_tier ON paper_analyses(validation_tier);
+
+-- Optional manual overrides that always take precedence over automated labels
+CREATE TABLE IF NOT EXISTS manual_overrides (
+    paper_id TEXT NOT NULL REFERENCES papers(paper_id) ON DELETE CASCADE,
+    field_name TEXT NOT NULL,
+    field_value TEXT,
+    note TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (paper_id, field_name)
+);
+
+-- Metadata & audit log for analyzer runs
+CREATE TABLE IF NOT EXISTS analysis_runs (
+    run_id TEXT PRIMARY KEY,
+    analyzer_version TEXT NOT NULL,
+    profiles_used TEXT,
+    paper_count INTEGER,
+    fulltext_count INTEGER,
+    elapsed_seconds REAL,
+    created_at TEXT NOT NULL
+);
+"""
+
+FTS_SCHEMA_SQL = """
+CREATE VIRTUAL TABLE IF NOT EXISTS papers_fts USING fts5(
+    paper_id UNINDEXED,
+    title,
+    abstract,
+    journal,
+    journal_group,
+    domain_tag,
+    subtopic_tag,
+    method_tags,
+    core_contribution,
+    tokenize='porter unicode61'
+);
+"""
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def norm_doi(doi: str | None) -> str:
+    if not doi:
+        return ""
+    s = doi.strip().lower()
+    s = re.sub(r"^https?://(dx\.)?doi\.org/", "", s)
+    s = re.sub(r"^doi:\s*", "", s)
+    return s.strip()
+
+
+def make_paper_id(doi: str | None, openalex_id: str | None, title: str) -> str:
+    d = norm_doi(doi)
+    if d:
+        return f"doi:{d}"
+    if openalex_id:
+        oa = openalex_id.strip().rstrip("/").split("/")[-1]
+        if oa:
+            return f"oa:{oa}"
+    digest = hashlib.sha1((title or "").strip().lower().encode("utf-8")).hexdigest()[:16]
+    return f"title:{digest}"
+
+
+def infer_data_root(db_path: Path) -> Path:
+    """Infer root directory containing raw_fulltext/ relative to the SQLite file."""
+    resolved = db_path.resolve()
+    if resolved.parent.name.lower() in {"db", "database", "data"}:
+        candidate = resolved.parent.parent
+        if (candidate / "raw_fulltext").exists() or (candidate / "raw_pdfs").exists():
+            return candidate
+    return resolved.parent
+
+
+def connect(db_path: str | Path, *, readonly: bool = False) -> sqlite3.Connection:
+    path = Path(db_path).resolve()
+    if readonly:
+        uri = f"{path.as_uri()}?mode=ro"
+        conn = sqlite3.connect(uri, uri=True)
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(path))
+    conn.row_factory = sqlite3.Row
+    if not readonly:
+        conn.execute("PRAGMA foreign_keys = ON;")
+    return conn
+
+
+def ensure_schema(conn: sqlite3.Connection, *, with_fts: bool = True) -> None:
+    conn.executescript(BASE_SCHEMA_SQL)
+    conn.executescript(EXTENSION_SCHEMA_SQL)
+    if with_fts:
+        conn.executescript(FTS_SCHEMA_SQL)
+    conn.commit()
+
+
+def has_table(conn: sqlite3.Connection, name: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?",
+        (name,),
+    ).fetchone()
+    return row is not None
+
+
+def table_columns(conn: sqlite3.Connection, table_name: str) -> list[str]:
+    return [r["name"] for r in conn.execute(f"PRAGMA table_info({table_name})").fetchall()]
+
+
+def load_paper_text(
+    row: sqlite3.Row | dict,
+    data_root: Path,
+    *,
+    max_chars: int = 120_000,
+) -> tuple[str, str]:
+    """Return (text, scope) where scope is 'fulltext', 'abstract', or 'metadata'."""
+    ft_path = row["fulltext_path"] if "fulltext_path" in row.keys() else None
+    ft_source = row["fulltext_source"] if "fulltext_source" in row.keys() else "none"
+    if ft_path and ft_source and ft_source != "none":
+        p = Path(ft_path)
+        if not p.is_absolute():
+            p = data_root / p
+        if p.is_file():
+            try:
+                txt = p.read_text(encoding="utf-8", errors="replace")
+                if len(txt.strip()) >= 1200:
+                    return txt[:max_chars], "fulltext"
+            except OSError:
+                pass
+    title = row["title"] or ""
+    abstract = row["abstract"] or ""
+    if abstract.strip():
+        return f"{title}\n\n{abstract}", "abstract"
+    return title, "metadata"
+
+
+def iter_batches(items: list, size: int) -> Iterable[list]:
+    for i in range(0, len(items), size):
+        yield items[i : i + size]

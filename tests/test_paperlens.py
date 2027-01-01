@@ -1,0 +1,326 @@
+"""Automated unit & integration tests for PaperLens (stdlib unittest, zero extra deps)."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from paperlens.analyzer import analyze_paper, run_batch_analysis
+from paperlens.analytics import compute_corpus_analytics, render_analytics_markdown
+from paperlens.benchmark import benchmark_manuscript, render_benchmark_markdown
+from paperlens.cli import main as cli_main
+from paperlens.maintenance import build_sanitized_sample_db, run_doctor
+from paperlens.profiles import route_profile
+from paperlens.retrieval import TfidfMatcher, search_papers
+from paperlens.schema import connect, ensure_schema, now_iso
+from paperlens.sections import parse_document
+
+
+def _seed_test_db(db_path: Path) -> None:
+    conn = connect(db_path)
+    ensure_schema(conn, with_fts=True)
+    papers = [
+        (
+            "doi:10.1016/j.ssci.2025.00001",
+            "10.1016/j.ssci.2025.00001",
+            "Paired agent-based simulation of hospital wheelchair evacuation handovers",
+            "A. Author; B. Researcher",
+            2025,
+            "Safety Science",
+            "Safety Science",
+            "evacuation_safety",
+            "hospital_evacuation",
+            18,
+            1,
+            "We developed an agent-based simulation using parameters derived from the literature and "
+            "conducted 300 paired simulation replications with common random numbers and Sobol global "
+            "sensitivity analysis. Stylized ward layout and lack of field evacuation drill validation "
+            "are acknowledged limitations. Code is available at https://github.com/example/hosp-evac.",
+        ),
+        (
+            "doi:10.1137/24m00002",
+            "10.1137/24m00002",
+            "A posteriori error estimates for discontinuous Galerkin discretization of stiff PDEs",
+            "C. Mathematician",
+            2024,
+            "SIAM Journal on Numerical Analysis",
+            "Numerical Analysis & Scientific Computing",
+            "numerical_analysis",
+            "pde_fem",
+            31,
+            1,
+            "Theorem 3.1 establishes optimal L2 error bounds and stability for our discontinuous Galerkin "
+            "finite element scheme. Numerical experiments with mesh refinement confirm the theoretical "
+            "order of accuracy on benchmark instances.",
+        ),
+        (
+            "doi:10.1038/s41586-025-00003",
+            "10.1038/s41586-025-00003",
+            "Reinforcement learning for verifiable reasoning in large language models",
+            "D. Scientist; E. Engineer",
+            2025,
+            "Nature",
+            "AI & Foundation Models",
+            "foundation_reasoning",
+            "llm_reasoning",
+            240,
+            1,
+            "We train a large language model with GRPO reinforcement learning and evaluate across 6 benchmarks "
+            "including GSM8K and SWE-bench with systematic ablation studies across multiple random seeds. "
+            "Open weights and scripts are released at https://github.com/example/reasoning-rl.",
+        ),
+        (
+            "doi:10.1007/s11948-024-00004",
+            "10.1007/s11948-024-00004",
+            "Risk imposition, corridor care, and bystander consent in overloaded hospitals",
+            "F. Ethicist",
+            2024,
+            "Science and Engineering Ethics",
+            "Philosophy / Risk Ethics",
+            "philosophy_risk_ethics",
+            "risk_ethics",
+            12,
+            1,
+            "Drawing on contractualism and NHS England corridor care guidance, this normative analysis "
+            "examines whether a patient's informed consent can justify imposing evacuation risk on "
+            "non-consenting bedridden bystanders, addressing objections via structured counterexamples.",
+        ),
+    ]
+    for p in papers:
+        conn.execute(
+            """INSERT INTO papers (
+                   paper_id, doi, title, authors, year, journal, journal_group,
+                   domain_tag, subtopic_tag, cited_by_count, is_oa, abstract,
+                   fulltext_source, fulltext_path, fulltext_chars, imported_at
+               ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'none',NULL,0,?)""",
+            (*p, now_iso()),
+        )
+    # Also seed a legacy curated distillation row to verify non-destructive preservation
+    conn.execute(
+        """INSERT INTO distillations (paper_id, method_family, vv_level, distill_source, distilled_at)
+           VALUES (?, 'CURATED_LEGACY_LABEL', 2, 'manual', ?)""",
+        ("doi:10.1016/j.ssci.2025.00001", now_iso()),
+    )
+    conn.commit()
+    conn.close()
+
+
+class PaperLensTestSuite(unittest.TestCase):
+    def test_profile_routing_across_domains(self) -> None:
+        self.assertEqual(
+            route_profile("evacuation_safety", "Safety Science", "Safety Science", "Hospital egress", "").profile_id,
+            "safety_evacuation",
+        )
+        self.assertEqual(
+            route_profile("numerical_analysis", "Numerical Analysis", "SIAM J. Numer. Anal.", "FEM", "").profile_id,
+            "math_stat_numerical",
+        )
+        self.assertEqual(
+            route_profile("foundation_reasoning", "AI", "Nature", "LLM reasoning", "").profile_id,
+            "ai_cs_systems",
+        )
+        self.assertEqual(
+            route_profile("philosophy_risk_ethics", "Ethics", "Bioethics", "Consent", "").profile_id,
+            "philosophy_ethics",
+        )
+
+    def test_section_parser_strips_references_and_isolates_methods(self) -> None:
+        fake_fulltext = (
+            "1. Introduction\n"
+            "Previous papers used fire drills and real hospital evacuations.\n\n"
+            "2. Methodology\n"
+            "We build an agent-based simulation calibrated from the literature with Monte Carlo replications.\n\n"
+            "3. Limitations\n"
+            "Our stylized ward geometry lacks real-world empirical validation.\n\n"
+            "4. Data Availability\n"
+            "Code is at https://github.com/test/repo-demo\n\n"
+            "References\n"
+            "[1] Smith et al. Controlled evacuation drill in a hospital.\n"
+        )
+        # Pad length so strip_references triggers the back-half check
+        padded = fake_fulltext.replace("Introduction\n", "Introduction\n" + ("context text " * 250) + "\n")
+        doc = parse_document("Test Paper", "Abstract text", padded, "fulltext")
+        self.assertNotIn("Smith et al.", doc.body_no_refs)
+        self.assertIn("agent-based simulation", doc.own_method_text.lower())
+        self.assertIn("stylized ward geometry", doc.limitations_text.lower())
+        self.assertEqual(doc.repo_urls, ["https://github.com/test/repo-demo"])
+
+    def test_non_destructive_analysis_fts_and_manual_override(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "test.sqlite"
+            _seed_test_db(db_path)
+
+            conn = connect(db_path)
+            try:
+                summary = run_batch_analysis(conn, db_path, rebuild_fts=True)
+                self.assertEqual(summary["papers_analyzed"], 4)
+                self.assertTrue(summary["fts_rebuilt"])
+
+                # Verify legacy curated `distillations` row was NEVER overwritten
+                legacy = conn.execute(
+                    "SELECT method_family, vv_level FROM distillations WHERE paper_id=?",
+                    ("doi:10.1016/j.ssci.2025.00001",),
+                ).fetchone()
+                self.assertEqual(legacy["method_family"], "CURATED_LEGACY_LABEL")
+                self.assertEqual(legacy["vv_level"], 2)
+
+                # Verify each domain got domain-appropriate profile & validation tier
+                rows = {
+                    r["paper_id"]: dict(r)
+                    for r in conn.execute("SELECT * FROM paper_analyses").fetchall()
+                }
+                self.assertEqual(rows["doi:10.1016/j.ssci.2025.00001"]["profile_id"], "safety_evacuation")
+                self.assertEqual(rows["doi:10.1016/j.ssci.2025.00001"]["code_repo_detected"], 1)
+                self.assertEqual(rows["doi:10.1137/24m00002"]["profile_id"], "math_stat_numerical")
+                self.assertGreaterEqual(rows["doi:10.1137/24m00002"]["validation_tier"], 3)
+                self.assertEqual(rows["doi:10.1038/s41586-025-00003"]["profile_id"], "ai_cs_systems")
+                self.assertEqual(rows["doi:10.1007/s11948-024-00004"]["profile_id"], "philosophy_ethics")
+
+                # Verify manual override precedence
+                conn.execute(
+                    "INSERT INTO manual_overrides VALUES (?,?,?,?,?)",
+                    ("doi:10.1016/j.ssci.2025.00001", "validation_tier", "2", "Verified against IMO curve", now_iso()),
+                )
+                conn.commit()
+                run_batch_analysis(conn, db_path, rebuild_fts=True)
+                ov_row = conn.execute(
+                    "SELECT validation_tier, source_layer FROM paper_analyses WHERE paper_id=?",
+                    ("doi:10.1016/j.ssci.2025.00001",),
+                ).fetchone()
+                self.assertEqual(ov_row["validation_tier"], 2)
+                self.assertEqual(ov_row["source_layer"], "manual_override")
+
+                # Verify FTS5 BM25 search
+                hits = search_papers(conn, "wheelchair evacuation handover", limit=5)
+                self.assertEqual(len(hits), 1)
+                self.assertEqual(hits[0].paper_id, "doi:10.1016/j.ssci.2025.00001")
+
+                # Verify analytics & markdown rendering
+                report = compute_corpus_analytics(conn)
+                self.assertEqual(report["overall"]["n_total"], 4)
+                md = render_analytics_markdown(report)
+                self.assertIn("PaperLens Multi-Domain Corpus Analytics Report", md)
+
+                # Verify doctor
+                diag = run_doctor(conn, db_path)
+                self.assertEqual(diag["status"], "healthy")
+                self.assertEqual(diag["v2_paper_analyses_papers"], 4)
+            finally:
+                conn.close()
+
+    def test_manuscript_benchmark_and_sanitized_sample_builder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            db_path = tmp_dir / "source.sqlite"
+            _seed_test_db(db_path)
+
+            conn = connect(db_path)
+            run_batch_analysis(conn, db_path, rebuild_fts=True)
+
+            ms_path = tmp_dir / "draft.md"
+            ms_path.write_text(
+                "# Family Assistance and Two-Stage Handovers in Hospital Evacuation\n\n"
+                "## Abstract\n"
+                "We evaluate paired agent-based simulations of hospital wheelchair evacuation handovers "
+                "using common random numbers and Sobol sensitivity analysis.\n\n"
+                "## Limitations\n"
+                "Stylized layout without real-world drill validation. Data available upon reasonable request.\n",
+                encoding="utf-8",
+            )
+            res = benchmark_manuscript(conn, ms_path, target_journal="Safety Science", top_k=5)
+            self.assertEqual(res["manuscript"]["profile_id"], "safety_evacuation")
+            self.assertTrue(res["manuscript"]["desk_checks"]["has_upon_reasonable_request"])
+            self.assertEqual(len(res["target_venue_comparators"]), 1)
+            md = render_benchmark_markdown(res)
+            self.assertIn("PaperLens Manuscript Benchmark Report", md)
+            conn.close()
+
+            # Build sanitized sample DB and verify CLI doctor passes on it
+            sample_path = tmp_dir / "sample.sqlite"
+            info = build_sanitized_sample_db(db_path, sample_path, per_profile=5)
+            self.assertEqual(info["papers_included"], 4)
+            rc = cli_main(["doctor", "--db", str(sample_path)])
+            self.assertEqual(rc, 0)
+
+
+    def test_scientific_stats_exports_dashboard_and_gold_eval(self) -> None:
+        from paperlens.dashboard import write_dashboard
+        from paperlens.evaluate import evaluate_against_gold, render_evaluation_markdown
+        from paperlens.exports import fetch_records_for_export, save_citation_export
+        from paperlens.stats import (
+            classification_metrics,
+            cohens_kappa,
+            g_index,
+            h_index,
+            shannon_diversity,
+            two_proportion_z_test,
+            weighted_ordinal_kappa,
+            wilson_ci,
+        )
+
+        # Stats unit checks
+        pct, lo, hi = wilson_ci(15, 20)
+        self.assertEqual(pct, 75.0)
+        self.assertLess(lo, 75.0)
+        self.assertGreater(hi, 75.0)
+        self.assertEqual(h_index([10, 8, 5, 4, 3]), 4)
+        self.assertEqual(g_index([10, 8, 5, 4, 3]), 5)
+        self.assertGreater(shannon_diversity([10, 10, 10]), 0.99)
+        ztest = two_proportion_z_test(40, 100, 10, 100)
+        self.assertLess(ztest["p_value"], 0.001)
+        self.assertEqual(cohens_kappa(["a", "b", "a"], ["a", "b", "a"]), 1.0)
+        self.assertGreater(weighted_ordinal_kappa([0, 1, 2, 3, 4], [0, 1, 2, 3, 3]), 0.85)
+        cm = classification_metrics(["a", "b", "a"], ["a", "b", "b"])
+        self.assertEqual(cm["n"], 3)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            db_path = tmp_dir / "sci.sqlite"
+            _seed_test_db(db_path)
+            conn = connect(db_path)
+            try:
+                run_batch_analysis(conn, db_path, rebuild_fts=True)
+
+                # Citation exports (BibTeX, RIS, PRISMA Matrix)
+                recs = fetch_records_for_export(conn, limit=10)
+                self.assertEqual(len(recs), 4)
+                bib_p = save_citation_export(recs, tmp_dir / "refs.bib", "bib")
+                ris_p = save_citation_export(recs, tmp_dir / "refs.ris", "ris")
+                mat_p = save_citation_export(recs, tmp_dir / "matrix.md", "matrix")
+                self.assertIn("@article{", bib_p.read_text(encoding="utf-8"))
+                self.assertIn("TY  - JOUR", ris_p.read_text(encoding="utf-8"))
+                self.assertIn("Evidence Synthesis Matrix", mat_p.read_text(encoding="utf-8"))
+
+                # Standalone offline HTML dashboard
+                dash_p = write_dashboard(conn, tmp_dir / "obs.html", title="Test Observatory")
+                dash_txt = dash_p.read_text(encoding="utf-8")
+                self.assertIn("Test Observatory", dash_txt)
+                self.assertIn("Copy Filtered BibTeX", dash_txt)
+                self.assertNotIn("https://cdn.", dash_txt)
+
+                # Gold-standard evaluation harness
+                gold_p = tmp_dir / "gold.jsonl"
+                gold_p.write_text(
+                    "\n".join(
+                        json.dumps(x)
+                        for x in [
+                            {"paper_id": "doi:10.1016/j.ssci.2025.00001", "profile_id": "safety_evacuation", "validation_tier": 1, "code_repo_detected": 1},
+                            {"paper_id": "doi:10.1137/24m00002", "profile_id": "math_stat_numerical", "validation_tier": 3, "code_repo_detected": 0},
+                            {"paper_id": "doi:10.1038/s41586-025-00003", "profile_id": "ai_cs_systems", "validation_tier": 3, "code_repo_detected": 1},
+                            {"paper_id": "doi:10.1007/s11948-024-00004", "profile_id": "philosophy_ethics", "validation_tier": 3, "code_repo_detected": 0},
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+                ev = evaluate_against_gold(conn, db_path, gold_p)
+                self.assertEqual(ev["profile_routing"]["accuracy"], 1.0)
+                self.assertEqual(ev["code_repo_detection"]["f1"], 1.0)
+                self.assertIn("Summary Metrics", render_evaluation_markdown(ev))
+            finally:
+                conn.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+title: "PaperLens: Zero-Dependency Multi-Domain Academic Paper Analyzer & Empirical Venue Benchmarker"
+message: "If you use PaperLens in your research, literature review, or manuscript benchmarking, please cite this software."
+type: software
+authors:
+  - name: "Yuan"
+    alias: "YuanYuan613"
+repository-code: "https://github.com/YuanYuan613/paperlens"
+url: "https://github.com/YuanYuan613/paperlens"
+license: MIT
+version: "0.3.0"
+date-released: "2027-01-01"
+keywords:
+  - academic-papers
+  - literature-review
+  - empirical-benchmarking
+  - bibliometrics
+  - sqlite-fts5
+  - evidence-synthesis
+  - research-software

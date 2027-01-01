@@ -1,0 +1,1473 @@
+{
+  "generated_at": "2027-01-01T12:55:23Z",
+  "source_table": "paper_analyses",
+  "filters": {
+    "profile": null,
+    "journal": null
+  },
+  "overall": {
+    "n_total": 150,
+    "n_fulltext": 0,
+    "fulltext_pct": 0.0,
+    "year_min": 2018,
+    "year_max": 2026,
+    "avg_citations": 429.3,
+    "citation_quantiles": {
+      "median": 146.0,
+      "q25": 39.75,
+      "q75": 399.5,
+      "iqr": 359.75,
+      "mean": 429.28
+    },
+    "h_index": 93,
+    "g_index": 150,
+    "method_diversity_shannon": 0.904,
+    "avg_confidence": 0.581,
+    "validation_tier_dist": {
+      "0": 97,
+      "1": 6,
+      "2": 13,
+      "3": 23,
+      "4": 11
+    },
+    "validation_le2_pct": 77.3,
+    "validation_le2_ci": {
+      "pct": 77.3,
+      "lo": 70.0,
+      "hi": 83.3,
+      "k": 116,
+      "n": 150
+    },
+    "validation_ge3_pct": 22.7,
+    "validation_ge3_ci": {
+      "pct": 22.7,
+      "lo": 16.7,
+      "hi": 30.0,
+      "k": 34,
+      "n": 150
+    },
+    "top_methods": {
+      "Survey / Taxonomy / Position Paper": 17,
+      "Empirical / Modeling Study": 11,
+      "Normative / Conceptual Analysis": 11,
+      "Empirical / Econometric / Statistical Modeling": 11,
+      "Empirical Ethics / Experimental Philosophy / Policy Survey": 10,
+      "Safety Analysis / Conceptual Model": 9
+    },
+    "top_outcomes": {
+      "Benchmark / System Performance": 21,
+      "Estimation / Convergence / Optimality": 18,
+      "Safety Performance / Risk Profile": 17,
+      "System / Environmental / Spatial Outcome": 15,
+      "Sustainability / Emissions / Resource Efficiency": 7
+    },
+    "claim_calibration": {
+      "Moderate / Applied": 101,
+      "Cautious / Conditional": 39,
+      "Strong / Prescriptive": 10
+    },
+    "fulltext_open_science": {},
+    "fulltext_code_repo_pct": null,
+    "fulltext_code_repo_ci": null,
+    "fulltext_top_limitations": {}
+  },
+  "by_profile": {
+    "ai_cs_systems": {
+      "n_total": 30,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2019,
+      "year_max": 2026,
+      "avg_citations": 639.4,
+      "citation_quantiles": {
+        "median": 242.0,
+        "q25": 114.0,
+        "q75": 420.0,
+        "iqr": 306.0,
+        "mean": 639.43
+      },
+      "h_index": 28,
+      "g_index": 30,
+      "method_diversity_shannon": 0.73,
+      "avg_confidence": 0.568,
+      "validation_tier_dist": {
+        "0": 24,
+        "3": 6
+      },
+      "validation_le2_pct": 80.0,
+      "validation_le2_ci": {
+        "pct": 80.0,
+        "lo": 62.7,
+        "hi": 90.5,
+        "k": 24,
+        "n": 30
+      },
+      "validation_ge3_pct": 20.0,
+      "validation_ge3_ci": {
+        "pct": 20.0,
+        "lo": 9.5,
+        "hi": 37.3,
+        "k": 6,
+        "n": 30
+      },
+      "top_methods": {
+        "Survey / Taxonomy / Position Paper": 17,
+        "Computational / AI Methodology": 5,
+        "Foundation Model / LLM Reasoning & Alignment": 3,
+        "Multi-Agent / Planning / RL System": 3,
+        "Systems / Architecture / Data Engineering": 1,
+        "Deep Learning / Multimodal / Robotics": 1
+      },
+      "top_outcomes": {
+        "Benchmark / System Performance": 21,
+        "Task Accuracy / Reasoning / Pass@k": 4,
+        "Latency / Throughput / Compute Efficiency": 2,
+        "Task Accuracy / Reasoning / Pass@k + Latency / Throughput / Compute Efficiency": 1,
+        "Task Accuracy / Reasoning / Pass@k + Safety / Alignment / Robustness / Hallucination": 1
+      },
+      "claim_calibration": {
+        "Moderate / Applied": 26,
+        "Cautious / Conditional": 3,
+        "Strong / Prescriptive": 1
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "math_stat_numerical": {
+      "n_total": 30,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2018,
+      "year_max": 2026,
+      "avg_citations": 951.9,
+      "citation_quantiles": {
+        "median": 447.0,
+        "q25": 298.0,
+        "q75": 976.5,
+        "iqr": 678.5,
+        "mean": 951.93
+      },
+      "h_index": 29,
+      "g_index": 30,
+      "method_diversity_shannon": 0.874,
+      "avg_confidence": 0.593,
+      "validation_tier_dist": {
+        "0": 17,
+        "2": 12,
+        "3": 1
+      },
+      "validation_le2_pct": 96.7,
+      "validation_le2_ci": {
+        "pct": 96.7,
+        "lo": 83.3,
+        "hi": 99.4,
+        "k": 29,
+        "n": 30
+      },
+      "validation_ge3_pct": 3.3,
+      "validation_ge3_ci": {
+        "pct": 3.3,
+        "lo": 0.6,
+        "hi": 16.7,
+        "k": 1,
+        "n": 30
+      },
+      "top_methods": {
+        "Mathematical / Statistical Formulation": 9,
+        "Bayesian / MCMC / Probabilistic Inference": 7,
+        "Review / Tutorial / Monograph": 5,
+        "Control Theory / Stability / Multi-Agent Control": 3,
+        "Optimization / Operations Research / Scheduling": 2,
+        "SciML / PINNs / Surrogate & Reduced-Order Modeling": 2
+      },
+      "top_outcomes": {
+        "Estimation / Convergence / Optimality": 18,
+        "Statistical Estimation / Coverage / Power": 5,
+        "Control Tracking / Safety Invariance / Consensus": 3,
+        "Convergence Rate / Error Bound / Stability": 3,
+        "Convergence Rate / Error Bound / Stability + Statistical Estimation / Coverage / Power": 1
+      },
+      "claim_calibration": {
+        "Moderate / Applied": 22,
+        "Cautious / Conditional": 3,
+        "Strong / Prescriptive": 5
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "interdisciplinary_science": {
+      "n_total": 30,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2020,
+      "year_max": 2026,
+      "avg_citations": 138.6,
+      "citation_quantiles": {
+        "median": 96.0,
+        "q25": 74.5,
+        "q75": 145.0,
+        "iqr": 70.5,
+        "mean": 138.6
+      },
+      "h_index": 28,
+      "g_index": 30,
+      "method_diversity_shannon": 0.749,
+      "avg_confidence": 0.58,
+      "validation_tier_dist": {
+        "0": 18,
+        "1": 1,
+        "2": 1,
+        "3": 8,
+        "4": 2
+      },
+      "validation_le2_pct": 66.7,
+      "validation_le2_ci": {
+        "pct": 66.7,
+        "lo": 48.8,
+        "hi": 80.8,
+        "k": 20,
+        "n": 30
+      },
+      "validation_ge3_pct": 33.3,
+      "validation_ge3_ci": {
+        "pct": 33.3,
+        "lo": 19.2,
+        "hi": 51.2,
+        "k": 10,
+        "n": 30
+      },
+      "top_methods": {
+        "Empirical / Modeling Study": 11,
+        "Empirical / Econometric / Statistical Modeling": 11,
+        "Review / Perspective / Synthesis": 4,
+        "Field / Laboratory / Observational Measurement": 1,
+        "Remote Sensing / Geospatial / Urban Analytics": 1,
+        "Complex Network / Dynamical Systems Modeling": 1
+      },
+      "top_outcomes": {
+        "System / Environmental / Spatial Outcome": 15,
+        "Sustainability / Emissions / Resource Efficiency": 7,
+        "Hazard / Resilience / Infrastructure Risk": 4,
+        "Hazard / Resilience / Infrastructure Risk + Spatial / Mobility / Urban Accessibility": 1,
+        "Spatial / Mobility / Urban Accessibility + Sustainability / Emissions / Resource Efficiency": 1
+      },
+      "claim_calibration": {
+        "Cautious / Conditional": 7,
+        "Moderate / Applied": 21,
+        "Strong / Prescriptive": 2
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "safety_evacuation": {
+      "n_total": 30,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2019,
+      "year_max": 2026,
+      "avg_citations": 30.0,
+      "citation_quantiles": {
+        "median": 4.5,
+        "q25": 1.25,
+        "q75": 50.75,
+        "iqr": 49.5,
+        "mean": 30.0
+      },
+      "h_index": 9,
+      "g_index": 30,
+      "method_diversity_shannon": 0.862,
+      "avg_confidence": 0.586,
+      "validation_tier_dist": {
+        "0": 17,
+        "3": 5,
+        "4": 8
+      },
+      "validation_le2_pct": 56.7,
+      "validation_le2_ci": {
+        "pct": 56.7,
+        "lo": 39.2,
+        "hi": 72.6,
+        "k": 17,
+        "n": 30
+      },
+      "validation_ge3_pct": 43.3,
+      "validation_ge3_ci": {
+        "pct": 43.3,
+        "lo": 27.4,
+        "hi": 60.8,
+        "k": 13,
+        "n": 30
+      },
+      "top_methods": {
+        "Safety Analysis / Conceptual Model": 9,
+        "Statistical / Risk / Reliability Analysis": 7,
+        "Field Drill / Observational Study": 7,
+        "Agent-Based / Cellular Automata Simulation": 3,
+        "Review / Meta-analysis": 2,
+        "Optimization / Operations Research / Scheduling": 1
+      },
+      "top_outcomes": {
+        "Safety Performance / Risk Profile": 17,
+        "Evacuation Time / Flow / Bottleneck": 3,
+        "Equity / Vulnerable Group Delay / Allocation": 3,
+        "System Resilience / Reliability / Governance": 2,
+        "Evacuation Time / Flow / Bottleneck + Equity / Vulnerable Group Delay / Allocation": 2
+      },
+      "claim_calibration": {
+        "Cautious / Conditional": 9,
+        "Moderate / Applied": 19,
+        "Strong / Prescriptive": 2
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "philosophy_ethics": {
+      "n_total": 30,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2019,
+      "year_max": 2026,
+      "avg_citations": 386.4,
+      "citation_quantiles": {
+        "median": 204.5,
+        "q25": 3.75,
+        "q75": 687.75,
+        "iqr": 684.0,
+        "mean": 386.43
+      },
+      "h_index": 21,
+      "g_index": 30,
+      "method_diversity_shannon": 0.878,
+      "avg_confidence": 0.577,
+      "validation_tier_dist": {
+        "0": 21,
+        "1": 5,
+        "3": 3,
+        "4": 1
+      },
+      "validation_le2_pct": 86.7,
+      "validation_le2_ci": {
+        "pct": 86.7,
+        "lo": 70.3,
+        "hi": 94.7,
+        "k": 26,
+        "n": 30
+      },
+      "validation_ge3_pct": 13.3,
+      "validation_ge3_ci": {
+        "pct": 13.3,
+        "lo": 5.3,
+        "hi": 29.7,
+        "k": 4,
+        "n": 30
+      },
+      "top_methods": {
+        "Normative / Conceptual Analysis": 11,
+        "Empirical Ethics / Experimental Philosophy / Policy Survey": 10,
+        "Literature Review / Legal-Regulatory Analysis": 4,
+        "Normative / Conceptual Ethical Analysis": 3,
+        "Applied / Bioethics / Risk Governance Analysis": 2
+      },
+      "top_outcomes": {
+        "Ethical / Epistemic / Governance Principle": 6,
+        "Distributive Justice / Fairness / Triage Equity": 4,
+        "Epistemic Reliability / Inductive Risk / Justification": 4,
+        "Epistemic Reliability / Inductive Risk / Justification + Policy / Institutional Governance Recommendations": 3,
+        "Policy / Institutional Governance Recommendations + Epistemic Reliability / Inductive Risk / Justification": 2
+      },
+      "claim_calibration": {
+        "Cautious / Conditional": 17,
+        "Moderate / Applied": 13
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    }
+  },
+  "top_venues": {
+    "BMC medical ethics": {
+      "n_total": 8,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2019,
+      "year_max": 2026,
+      "avg_citations": 283.4,
+      "citation_quantiles": {
+        "median": 155.5,
+        "q25": 2.25,
+        "q75": 240.75,
+        "iqr": 238.5,
+        "mean": 283.38
+      },
+      "h_index": 5,
+      "g_index": 8,
+      "method_diversity_shannon": 0.928,
+      "avg_confidence": 0.601,
+      "validation_tier_dist": {
+        "0": 6,
+        "1": 1,
+        "4": 1
+      },
+      "validation_le2_pct": 87.5,
+      "validation_le2_ci": {
+        "pct": 87.5,
+        "lo": 52.9,
+        "hi": 97.8,
+        "k": 7,
+        "n": 8
+      },
+      "validation_ge3_pct": 12.5,
+      "validation_ge3_ci": {
+        "pct": 12.5,
+        "lo": 2.2,
+        "hi": 47.1,
+        "k": 1,
+        "n": 8
+      },
+      "top_methods": {
+        "Empirical Ethics / Experimental Philosophy / Policy Survey": 3,
+        "Literature Review / Legal-Regulatory Analysis": 2,
+        "Normative / Conceptual Ethical Analysis": 1,
+        "Normative / Conceptual Analysis": 1,
+        "Applied / Bioethics / Risk Governance Analysis": 1
+      },
+      "top_outcomes": {
+        "Policy / Institutional Governance Recommendations + Epistemic Reliability / Inductive Risk / Justification": 2,
+        "Distributive Justice / Fairness / Triage Equity": 1,
+        "Permissibility / Rights / Consent Boundaries + Epistemic Reliability / Inductive Risk / Justification": 1,
+        "Distributive Justice / Fairness / Triage Equity + Epistemic Reliability / Inductive Risk / Justification": 1,
+        "Ethical / Epistemic / Governance Principle": 1
+      },
+      "claim_calibration": {
+        "Cautious / Conditional": 6,
+        "Moderate / Applied": 2
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "Science and Engineering Ethics": {
+      "n_total": 8,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2019,
+      "year_max": 2020,
+      "avg_citations": 801.9,
+      "citation_quantiles": {
+        "median": 761.5,
+        "q25": 586.75,
+        "q75": 964.25,
+        "iqr": 377.5,
+        "mean": 801.88
+      },
+      "h_index": 8,
+      "g_index": 8,
+      "method_diversity_shannon": 0.875,
+      "avg_confidence": 0.568,
+      "validation_tier_dist": {
+        "0": 5,
+        "1": 2,
+        "3": 1
+      },
+      "validation_le2_pct": 87.5,
+      "validation_le2_ci": {
+        "pct": 87.5,
+        "lo": 52.9,
+        "hi": 97.8,
+        "k": 7,
+        "n": 8
+      },
+      "validation_ge3_pct": 12.5,
+      "validation_ge3_ci": {
+        "pct": 12.5,
+        "lo": 2.2,
+        "hi": 47.1,
+        "k": 1,
+        "n": 8
+      },
+      "top_methods": {
+        "Normative / Conceptual Analysis": 4,
+        "Normative / Conceptual Ethical Analysis": 2,
+        "Applied / Bioethics / Risk Governance Analysis": 1,
+        "Literature Review / Legal-Regulatory Analysis": 1
+      },
+      "top_outcomes": {
+        "Epistemic Reliability / Inductive Risk / Justification": 2,
+        "Ethical / Epistemic / Governance Principle": 2,
+        "Epistemic Reliability / Inductive Risk / Justification + Policy / Institutional Governance Recommendations": 1,
+        "Permissibility / Rights / Consent Boundaries + Policy / Institutional Governance Recommendations": 1,
+        "Permissibility / Rights / Consent Boundaries + Distributive Justice / Fairness / Triage Equity": 1
+      },
+      "claim_calibration": {
+        "Moderate / Applied": 5,
+        "Cautious / Conditional": 3
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "Scientific Reports": {
+      "n_total": 6,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2024,
+      "year_max": 2025,
+      "avg_citations": 66.2,
+      "citation_quantiles": {
+        "median": 72.5,
+        "q25": 16.5,
+        "q75": 106.75,
+        "iqr": 90.25,
+        "mean": 66.17
+      },
+      "h_index": 4,
+      "g_index": 6,
+      "method_diversity_shannon": 0.896,
+      "avg_confidence": 0.605,
+      "validation_tier_dist": {
+        "0": 5,
+        "3": 1
+      },
+      "validation_le2_pct": 83.3,
+      "validation_le2_ci": {
+        "pct": 83.3,
+        "lo": 43.6,
+        "hi": 97.0,
+        "k": 5,
+        "n": 6
+      },
+      "validation_ge3_pct": 16.7,
+      "validation_ge3_ci": {
+        "pct": 16.7,
+        "lo": 3.0,
+        "hi": 56.4,
+        "k": 1,
+        "n": 6
+      },
+      "top_methods": {
+        "Empirical / Econometric / Statistical Modeling": 3,
+        "Field / Laboratory / Observational Measurement": 1,
+        "Statistical / Risk / Reliability Analysis": 1,
+        "Agent-Based / Cellular Automata Simulation": 1
+      },
+      "top_outcomes": {
+        "System / Environmental / Spatial Outcome": 2,
+        "Sustainability / Emissions / Resource Efficiency": 1,
+        "Safety Performance / Risk Profile": 1,
+        "Evacuation Time / Flow / Bottleneck + Equity / Vulnerable Group Delay / Allocation": 1,
+        "Spatial / Mobility / Urban Accessibility": 1
+      },
+      "claim_calibration": {
+        "Strong / Prescriptive": 1,
+        "Moderate / Applied": 4,
+        "Cautious / Conditional": 1
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "Nature Communications": {
+      "n_total": 6,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2020,
+      "year_max": 2025,
+      "avg_citations": 265.2,
+      "citation_quantiles": {
+        "median": 149.0,
+        "q25": 100.75,
+        "q75": 348.75,
+        "iqr": 248.0,
+        "mean": 265.17
+      },
+      "h_index": 6,
+      "g_index": 6,
+      "method_diversity_shannon": 0.97,
+      "avg_confidence": 0.567,
+      "validation_tier_dist": {
+        "0": 6
+      },
+      "validation_le2_pct": 100.0,
+      "validation_le2_ci": {
+        "pct": 100.0,
+        "lo": 61.0,
+        "hi": 100.0,
+        "k": 6,
+        "n": 6
+      },
+      "validation_ge3_pct": 0.0,
+      "validation_ge3_ci": {
+        "pct": 0.0,
+        "lo": 0.0,
+        "hi": 39.0,
+        "k": 0,
+        "n": 6
+      },
+      "top_methods": {
+        "Empirical / Econometric / Statistical Modeling": 2,
+        "Empirical / Modeling Study": 1,
+        "Normative / Conceptual Analysis": 1,
+        "Review / Perspective / Synthesis": 1,
+        "Earth / Climate / Physical Process Modeling": 1
+      },
+      "top_outcomes": {
+        "System / Environmental / Spatial Outcome": 2,
+        "Spatial / Mobility / Urban Accessibility + Sustainability / Emissions / Resource Efficiency": 1,
+        "Hazard / Resilience / Infrastructure Risk": 1,
+        "Distributive Justice / Fairness / Triage Equity": 1,
+        "Hazard / Resilience / Infrastructure Risk + System Dynamics / Tipping Points / Scaling": 1
+      },
+      "claim_calibration": {
+        "Cautious / Conditional": 3,
+        "Moderate / Applied": 3
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "Safety Science": {
+      "n_total": 5,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2021,
+      "year_max": 2023,
+      "avg_citations": 95.8,
+      "citation_quantiles": {
+        "median": 90.0,
+        "q25": 84.0,
+        "q75": 94.0,
+        "iqr": 10.0,
+        "mean": 95.8
+      },
+      "h_index": 5,
+      "g_index": 5,
+      "method_diversity_shannon": 0.865,
+      "avg_confidence": 0.548,
+      "validation_tier_dist": {
+        "0": 2,
+        "3": 2,
+        "4": 1
+      },
+      "validation_le2_pct": 40.0,
+      "validation_le2_ci": {
+        "pct": 40.0,
+        "lo": 11.8,
+        "hi": 76.9,
+        "k": 2,
+        "n": 5
+      },
+      "validation_ge3_pct": 60.0,
+      "validation_ge3_ci": {
+        "pct": 60.0,
+        "lo": 23.1,
+        "hi": 88.2,
+        "k": 3,
+        "n": 5
+      },
+      "top_methods": {
+        "Safety Analysis / Conceptual Model": 3,
+        "Review / Meta-analysis": 1,
+        "Statistical / Risk / Reliability Analysis": 1
+      },
+      "top_outcomes": {
+        "Safety Performance / Risk Profile": 5
+      },
+      "claim_calibration": {
+        "Strong / Prescriptive": 1,
+        "Moderate / Applied": 1,
+        "Cautious / Conditional": 3
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "International journal of disaster risk reduction : IJDRR": {
+      "n_total": 5,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2020,
+      "year_max": 2023,
+      "avg_citations": 4.4,
+      "citation_quantiles": {
+        "median": 4.0,
+        "q25": 3.0,
+        "q75": 5.0,
+        "iqr": 2.0,
+        "mean": 4.4
+      },
+      "h_index": 3,
+      "g_index": 4,
+      "method_diversity_shannon": 0.971,
+      "avg_confidence": 0.546,
+      "validation_tier_dist": {
+        "0": 4,
+        "3": 1
+      },
+      "validation_le2_pct": 80.0,
+      "validation_le2_ci": {
+        "pct": 80.0,
+        "lo": 37.6,
+        "hi": 96.4,
+        "k": 4,
+        "n": 5
+      },
+      "validation_ge3_pct": 20.0,
+      "validation_ge3_ci": {
+        "pct": 20.0,
+        "lo": 3.6,
+        "hi": 62.4,
+        "k": 1,
+        "n": 5
+      },
+      "top_methods": {
+        "Statistical / Risk / Reliability Analysis": 3,
+        "Safety Analysis / Conceptual Model": 2
+      },
+      "top_outcomes": {
+        "Safety Performance / Risk Profile": 4,
+        "System Resilience / Reliability / Governance": 1
+      },
+      "claim_calibration": {
+        "Moderate / Applied": 3,
+        "Cautious / Conditional": 2
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "Journal of the American Statistical Association": {
+      "n_total": 5,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2018,
+      "year_max": 2019,
+      "avg_citations": 565.0,
+      "citation_quantiles": {
+        "median": 549.0,
+        "q25": 325.0,
+        "q75": 644.0,
+        "iqr": 319.0,
+        "mean": 565.0
+      },
+      "h_index": 5,
+      "g_index": 5,
+      "method_diversity_shannon": 0.971,
+      "avg_confidence": 0.624,
+      "validation_tier_dist": {
+        "0": 1,
+        "2": 3,
+        "3": 1
+      },
+      "validation_le2_pct": 80.0,
+      "validation_le2_ci": {
+        "pct": 80.0,
+        "lo": 37.6,
+        "hi": 96.4,
+        "k": 4,
+        "n": 5
+      },
+      "validation_ge3_pct": 20.0,
+      "validation_ge3_ci": {
+        "pct": 20.0,
+        "lo": 3.6,
+        "hi": 62.4,
+        "k": 1,
+        "n": 5
+      },
+      "top_methods": {
+        "Bayesian / MCMC / Probabilistic Inference": 3,
+        "Mathematical / Statistical Formulation": 2
+      },
+      "top_outcomes": {
+        "Convergence Rate / Error Bound / Stability": 2,
+        "Estimation / Convergence / Optimality": 2,
+        "Statistical Estimation / Coverage / Power": 1
+      },
+      "claim_calibration": {
+        "Moderate / Applied": 4,
+        "Strong / Prescriptive": 1
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "ACM Transactions on Software Engineering and Methodology": {
+      "n_total": 4,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2024,
+      "year_max": 2026,
+      "avg_citations": 1389.0,
+      "citation_quantiles": {
+        "median": 1140.0,
+        "q25": 518.25,
+        "q75": 2010.75,
+        "iqr": 1492.5,
+        "mean": 1389.0
+      },
+      "h_index": 4,
+      "g_index": 4,
+      "method_diversity_shannon": 0.811,
+      "avg_confidence": 0.583,
+      "validation_tier_dist": {
+        "0": 3,
+        "3": 1
+      },
+      "validation_le2_pct": 75.0,
+      "validation_le2_ci": {
+        "pct": 75.0,
+        "lo": 30.1,
+        "hi": 95.4,
+        "k": 3,
+        "n": 4
+      },
+      "validation_ge3_pct": 25.0,
+      "validation_ge3_ci": {
+        "pct": 25.0,
+        "lo": 4.6,
+        "hi": 69.9,
+        "k": 1,
+        "n": 4
+      },
+      "top_methods": {
+        "Survey / Taxonomy / Position Paper": 3,
+        "Foundation Model / LLM Reasoning & Alignment": 1
+      },
+      "top_outcomes": {
+        "Benchmark / System Performance": 3,
+        "Task Accuracy / Reasoning / Pass@k + Safety / Alignment / Robustness / Hallucination": 1
+      },
+      "claim_calibration": {
+        "Moderate / Applied": 4
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "IEEE Transactions on Intelligent Transportation Systems": {
+      "n_total": 4,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2019,
+      "year_max": 2023,
+      "avg_citations": 1141.0,
+      "citation_quantiles": {
+        "median": 386.0,
+        "q25": 268.25,
+        "q75": 1258.75,
+        "iqr": 990.5,
+        "mean": 1141.0
+      },
+      "h_index": 4,
+      "g_index": 4,
+      "method_diversity_shannon": 0.946,
+      "avg_confidence": 0.57,
+      "validation_tier_dist": {
+        "0": 3,
+        "2": 1
+      },
+      "validation_le2_pct": 100.0,
+      "validation_le2_ci": {
+        "pct": 100.0,
+        "lo": 51.0,
+        "hi": 100.0,
+        "k": 4,
+        "n": 4
+      },
+      "validation_ge3_pct": 0.0,
+      "validation_ge3_ci": {
+        "pct": 0.0,
+        "lo": 0.0,
+        "hi": 49.0,
+        "k": 0,
+        "n": 4
+      },
+      "top_methods": {
+        "Review / Tutorial / Monograph": 2,
+        "Optimization / Operations Research / Scheduling": 1,
+        "Mathematical / Statistical Formulation": 1
+      },
+      "top_outcomes": {
+        "Estimation / Convergence / Optimality": 4
+      },
+      "claim_calibration": {
+        "Moderate / Applied": 3,
+        "Strong / Prescriptive": 1
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "IEEE Transactions on Automatic Control": {
+      "n_total": 4,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2019,
+      "year_max": 2022,
+      "avg_citations": 386.8,
+      "citation_quantiles": {
+        "median": 399.0,
+        "q25": 385.5,
+        "q75": 400.25,
+        "iqr": 14.75,
+        "mean": 386.75
+      },
+      "h_index": 4,
+      "g_index": 4,
+      "method_diversity_shannon": 0.946,
+      "avg_confidence": 0.575,
+      "validation_tier_dist": {
+        "0": 4
+      },
+      "validation_le2_pct": 100.0,
+      "validation_le2_ci": {
+        "pct": 100.0,
+        "lo": 51.0,
+        "hi": 100.0,
+        "k": 4,
+        "n": 4
+      },
+      "validation_ge3_pct": 0.0,
+      "validation_ge3_ci": {
+        "pct": 0.0,
+        "lo": 0.0,
+        "hi": 49.0,
+        "k": 0,
+        "n": 4
+      },
+      "top_methods": {
+        "Control Theory / Stability / Multi-Agent Control": 2,
+        "Numerical Linear Algebra / Preconditioning / Solvers": 1,
+        "Optimization / Operations Research / Scheduling": 1
+      },
+      "top_outcomes": {
+        "Estimation / Convergence / Optimality": 2,
+        "Control Tracking / Safety Invariance / Consensus": 1,
+        "Convergence Rate / Error Bound / Stability": 1
+      },
+      "claim_calibration": {
+        "Moderate / Applied": 1,
+        "Strong / Prescriptive": 3
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "Science China Information Sciences": {
+      "n_total": 3,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2025,
+      "year_max": 2026,
+      "avg_citations": 389.0,
+      "citation_quantiles": {
+        "median": 346.0,
+        "q25": 246.5,
+        "q75": 510.0,
+        "iqr": 263.5,
+        "mean": 389.0
+      },
+      "h_index": 3,
+      "g_index": 3,
+      "method_diversity_shannon": 0.0,
+      "avg_confidence": 0.55,
+      "validation_tier_dist": {
+        "0": 3
+      },
+      "validation_le2_pct": 100.0,
+      "validation_le2_ci": {
+        "pct": 100.0,
+        "lo": 43.9,
+        "hi": 100.0,
+        "k": 3,
+        "n": 3
+      },
+      "validation_ge3_pct": 0.0,
+      "validation_ge3_ci": {
+        "pct": 0.0,
+        "lo": 0.0,
+        "hi": 56.1,
+        "k": 0,
+        "n": 3
+      },
+      "top_methods": {
+        "Survey / Taxonomy / Position Paper": 3
+      },
+      "top_outcomes": {
+        "Benchmark / System Performance": 3
+      },
+      "claim_calibration": {
+        "Moderate / Applied": 3
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "Frontiers in psychology": {
+      "n_total": 3,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2025,
+      "year_max": 2026,
+      "avg_citations": 0.0,
+      "citation_quantiles": {
+        "median": 0.0,
+        "q25": 0.0,
+        "q75": 0.0,
+        "iqr": 0.0,
+        "mean": 0.0
+      },
+      "h_index": 0,
+      "g_index": 0,
+      "method_diversity_shannon": 0.918,
+      "avg_confidence": 0.577,
+      "validation_tier_dist": {
+        "0": 2,
+        "3": 1
+      },
+      "validation_le2_pct": 66.7,
+      "validation_le2_ci": {
+        "pct": 66.7,
+        "lo": 20.8,
+        "hi": 93.9,
+        "k": 2,
+        "n": 3
+      },
+      "validation_ge3_pct": 33.3,
+      "validation_ge3_ci": {
+        "pct": 33.3,
+        "lo": 6.1,
+        "hi": 79.2,
+        "k": 1,
+        "n": 3
+      },
+      "top_methods": {
+        "Empirical Ethics / Experimental Philosophy / Policy Survey": 2,
+        "Safety Analysis / Conceptual Model": 1
+      },
+      "top_outcomes": {
+        "Distributive Justice / Fairness / Triage Equity": 1,
+        "Epistemic Reliability / Inductive Risk / Justification + Distributive Justice / Fairness / Triage Equity": 1,
+        "Safety Performance / Risk Profile": 1
+      },
+      "claim_calibration": {
+        "Cautious / Conditional": 1,
+        "Moderate / Applied": 2
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "Statistical Science": {
+      "n_total": 3,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2018,
+      "year_max": 2024,
+      "avg_citations": 281.3,
+      "citation_quantiles": {
+        "median": 298.0,
+        "q25": 253.5,
+        "q75": 317.5,
+        "iqr": 64.0,
+        "mean": 281.33
+      },
+      "h_index": 3,
+      "g_index": 3,
+      "method_diversity_shannon": 1.0,
+      "avg_confidence": 0.62,
+      "validation_tier_dist": {
+        "0": 1,
+        "2": 2
+      },
+      "validation_le2_pct": 100.0,
+      "validation_le2_ci": {
+        "pct": 100.0,
+        "lo": 43.9,
+        "hi": 100.0,
+        "k": 3,
+        "n": 3
+      },
+      "validation_ge3_pct": 0.0,
+      "validation_ge3_ci": {
+        "pct": 0.0,
+        "lo": 0.0,
+        "hi": 56.1,
+        "k": 0,
+        "n": 3
+      },
+      "top_methods": {
+        "Review / Tutorial / Monograph": 1,
+        "Bayesian / MCMC / Probabilistic Inference": 1,
+        "Mathematical / Statistical Formulation": 1
+      },
+      "top_outcomes": {
+        "Estimation / Convergence / Optimality": 2,
+        "Convergence Rate / Error Bound / Stability + Statistical Estimation / Coverage / Power": 1
+      },
+      "claim_calibration": {
+        "Cautious / Conditional": 1,
+        "Moderate / Applied": 2
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "IEEE Transactions on Pattern Analysis and Machine Intelligence": {
+      "n_total": 2,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2023,
+      "year_max": 2026,
+      "avg_citations": 516.0,
+      "citation_quantiles": {
+        "median": 516.0,
+        "q25": 446.5,
+        "q75": 585.5,
+        "iqr": 139.0,
+        "mean": 516.0
+      },
+      "h_index": 2,
+      "g_index": 2,
+      "method_diversity_shannon": 1.0,
+      "avg_confidence": 0.5,
+      "validation_tier_dist": {
+        "0": 2
+      },
+      "validation_le2_pct": 100.0,
+      "validation_le2_ci": {
+        "pct": 100.0,
+        "lo": 34.2,
+        "hi": 100.0,
+        "k": 2,
+        "n": 2
+      },
+      "validation_ge3_pct": 0.0,
+      "validation_ge3_ci": {
+        "pct": 0.0,
+        "lo": 0.0,
+        "hi": 65.8,
+        "k": 0,
+        "n": 2
+      },
+      "top_methods": {
+        "Survey / Taxonomy / Position Paper": 1,
+        "Computational / AI Methodology": 1
+      },
+      "top_outcomes": {
+        "Benchmark / System Performance": 2
+      },
+      "claim_calibration": {
+        "Moderate / Applied": 2
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    },
+    "ACM Computing Surveys": {
+      "n_total": 2,
+      "n_fulltext": 0,
+      "fulltext_pct": 0.0,
+      "year_min": 2026,
+      "year_max": 2026,
+      "avg_citations": 326.5,
+      "citation_quantiles": {
+        "median": 326.5,
+        "q25": 296.75,
+        "q75": 356.25,
+        "iqr": 59.5,
+        "mean": 326.5
+      },
+      "h_index": 2,
+      "g_index": 2,
+      "method_diversity_shannon": 0.0,
+      "avg_confidence": 0.55,
+      "validation_tier_dist": {
+        "0": 2
+      },
+      "validation_le2_pct": 100.0,
+      "validation_le2_ci": {
+        "pct": 100.0,
+        "lo": 34.2,
+        "hi": 100.0,
+        "k": 2,
+        "n": 2
+      },
+      "validation_ge3_pct": 0.0,
+      "validation_ge3_ci": {
+        "pct": 0.0,
+        "lo": 0.0,
+        "hi": 65.8,
+        "k": 0,
+        "n": 2
+      },
+      "top_methods": {
+        "Survey / Taxonomy / Position Paper": 2
+      },
+      "top_outcomes": {
+        "Benchmark / System Performance": 2
+      },
+      "claim_calibration": {
+        "Moderate / Applied": 2
+      },
+      "fulltext_open_science": {},
+      "fulltext_code_repo_pct": null,
+      "fulltext_code_repo_ci": null,
+      "fulltext_top_limitations": {}
+    }
+  },
+  "yearly_trend": [
+    {
+      "year": 2018,
+      "papers": 6,
+      "fulltext": 0,
+      "code_repo_fulltext": 0
+    },
+    {
+      "year": 2019,
+      "papers": 16,
+      "fulltext": 0,
+      "code_repo_fulltext": 0
+    },
+    {
+      "year": 2020,
+      "papers": 18,
+      "fulltext": 0,
+      "code_repo_fulltext": 0
+    },
+    {
+      "year": 2021,
+      "papers": 12,
+      "fulltext": 0,
+      "code_repo_fulltext": 0
+    },
+    {
+      "year": 2022,
+      "papers": 11,
+      "fulltext": 0,
+      "code_repo_fulltext": 0
+    },
+    {
+      "year": 2023,
+      "papers": 19,
+      "fulltext": 0,
+      "code_repo_fulltext": 0
+    },
+    {
+      "year": 2024,
+      "papers": 22,
+      "fulltext": 0,
+      "code_repo_fulltext": 0
+    },
+    {
+      "year": 2025,
+      "papers": 21,
+      "fulltext": 0,
+      "code_repo_fulltext": 0
+    },
+    {
+      "year": 2026,
+      "papers": 25,
+      "fulltext": 0,
+      "code_repo_fulltext": 0
+    }
+  ],
+  "method_shifts": [
+    {
+      "method": "Survey / Taxonomy / Position Paper",
+      "count_2019_2022": 0,
+      "count_2023_2026": 17,
+      "share_delta_pp": 19.54,
+      "z_stat": 3.554,
+      "p_value": 0.0004
+    },
+    {
+      "method": "Empirical / Econometric / Statistical Modeling",
+      "count_2019_2022": 2,
+      "count_2023_2026": 9,
+      "share_delta_pp": 6.84,
+      "z_stat": 1.51,
+      "p_value": 0.131
+    },
+    {
+      "method": "Empirical Ethics / Experimental Philosophy / Policy Survey",
+      "count_2019_2022": 2,
+      "count_2023_2026": 8,
+      "share_delta_pp": 5.69,
+      "z_stat": 1.313,
+      "p_value": 0.1893
+    },
+    {
+      "method": "Empirical / Modeling Study",
+      "count_2019_2022": 4,
+      "count_2023_2026": 7,
+      "share_delta_pp": 1.03,
+      "z_stat": 0.227,
+      "p_value": 0.8203
+    },
+    {
+      "method": "Normative / Conceptual Analysis",
+      "count_2019_2022": 8,
+      "count_2023_2026": 3,
+      "share_delta_pp": -10.59,
+      "z_stat": -2.339,
+      "p_value": 0.0193
+    }
+  ],
+  "method_co_occurrence": [
+    {
+      "pair": [
+        "Foundation Model / LLM Reasoning & Alignment",
+        "Survey / Taxonomy / Position Paper"
+      ],
+      "count": 12
+    },
+    {
+      "pair": [
+        "Deep Learning / Multimodal / Robotics",
+        "Survey / Taxonomy / Position Paper"
+      ],
+      "count": 4
+    },
+    {
+      "pair": [
+        "Agent-Based / Cellular Automata Simulation",
+        "Field Drill / Observational Study"
+      ],
+      "count": 4
+    },
+    {
+      "pair": [
+        "Multi-Agent / Planning / RL System",
+        "Survey / Taxonomy / Position Paper"
+      ],
+      "count": 3
+    },
+    {
+      "pair": [
+        "Foundation Model / LLM Reasoning & Alignment",
+        "Multi-Agent / Planning / RL System"
+      ],
+      "count": 3
+    },
+    {
+      "pair": [
+        "Deep Learning / Multimodal / Robotics",
+        "Foundation Model / LLM Reasoning & Alignment"
+      ],
+      "count": 3
+    },
+    {
+      "pair": [
+        "Bayesian / MCMC / Probabilistic Inference",
+        "Causal Inference / Econometrics / High-Dim Stats"
+      ],
+      "count": 3
+    },
+    {
+      "pair": [
+        "Deep Learning / Multimodal / Robotics",
+        "Multi-Agent / Planning / RL System"
+      ],
+      "count": 2
+    },
+    {
+      "pair": [
+        "Foundation Model / LLM Reasoning & Alignment",
+        "Systems / Architecture / Data Engineering"
+      ],
+      "count": 2
+    },
+    {
+      "pair": [
+        "Survey / Taxonomy / Position Paper",
+        "Systems / Architecture / Data Engineering"
+      ],
+      "count": 2
+    },
+    {
+      "pair": [
+        "Applied / Bioethics / Risk Governance Analysis",
+        "Empirical Ethics / Experimental Philosophy / Policy Survey"
+      ],
+      "count": 2
+    },
+    {
+      "pair": [
+        "Causal Inference / Econometrics / High-Dim Stats",
+        "Review / Tutorial / Monograph"
+      ],
+      "count": 2
+    }
+  ],
+  "research_gaps": [
+    {
+      "profile_id": "ai_cs_systems",
+      "display_name": "AI, Machine Learning, Multi-Agent & Computer Systems",
+      "n_total": 30,
+      "n_fulltext": 0,
+      "fulltext_code_repo_pct": null,
+      "validation_ge3_pct": 20.0,
+      "top_limitation": "none"
+    },
+    {
+      "profile_id": "math_stat_numerical",
+      "display_name": "Statistics, Numerical Analysis, Optimization & Control",
+      "n_total": 30,
+      "n_fulltext": 0,
+      "fulltext_code_repo_pct": null,
+      "validation_ge3_pct": 3.3,
+      "top_limitation": "none"
+    },
+    {
+      "profile_id": "interdisciplinary_science",
+      "display_name": "Interdisciplinary Earth, Urban, Energy & Complex Systems",
+      "n_total": 30,
+      "n_fulltext": 0,
+      "fulltext_code_repo_pct": null,
+      "validation_ge3_pct": 33.3,
+      "top_limitation": "none"
+    },
+    {
+      "profile_id": "safety_evacuation",
+      "display_name": "Safety, Evacuation & Healthcare Operations",
+      "n_total": 30,
+      "n_fulltext": 0,
+      "fulltext_code_repo_pct": null,
+      "validation_ge3_pct": 43.3,
+      "top_limitation": "none"
+    },
+    {
+      "profile_id": "philosophy_ethics",
+      "display_name": "Philosophy, Risk Ethics & Science Policy",
+      "n_total": 30,
+      "n_fulltext": 0,
+      "fulltext_code_repo_pct": null,
+      "validation_ge3_pct": 13.3,
+      "top_limitation": "none"
+    }
+  ]
+}

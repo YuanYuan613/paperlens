@@ -1,0 +1,29 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.venv/
+venv/
+
+# Local private/copyrighted data & runtime databases (NEVER commit)
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+!data/sample_db.sqlite
+
+raw_pdfs/
+raw_fulltext/
+manual_pdfs/
+supplements/
+private_manuscripts/
+
+# Generated outputs & reports (except curated demo reports if explicitly tracked)
+outputs/
+*.log
+.DS_Store
+Thumbs.db

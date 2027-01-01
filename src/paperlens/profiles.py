@@ -1,0 +1,485 @@
+"""Pluggable multi-domain analysis profiles & rule engine.
+
+Instead of forcing every paper (AI, Numerical Analysis, Statistics, Philosophy, Climate,
+Hospital Evacuation) through one evacuation-only regex rubric, PaperLens routes each
+paper to the best-matching domain profile (or runs an explicit profile on demand).
+Each profile defines:
+  - domain routing keywords / domain_tag patterns
+  - method taxonomy (multi-label + primary method)
+  - domain-appropriate validation / evidence ladder (tier 0..4 with clear semantics)
+  - primary outcome / endpoint taxonomy
+  - theoretical / disciplinary lens taxonomy
+  - causal / experimental design signals
+  - sensitivity / robustness / ablation rigor signals
+  - domain-specific limitation taxonomy
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Rule:
+    label: str
+    pattern: str
+    weight: float = 1.0
+    scope: str = "method"  # "method" | "body" | "title" | "results" | "limitations"
+
+    def compiled(self) -> re.Pattern[str]:
+        return re.compile(self.pattern, re.I)
+
+
+@dataclass(frozen=True)
+class ValidationTierRule:
+    tier: int
+    label: str
+    pattern: str
+    scope: str = "method"
+
+
+@dataclass(frozen=True)
+class DomainProfile:
+    profile_id: str
+    display_name: str
+    description: str
+    domain_tags: tuple[str, ...]
+    journal_group_hints: tuple[str, ...]
+    keyword_hints: tuple[str, ...]
+    method_rules: tuple[Rule, ...]
+    validation_ladder: tuple[ValidationTierRule, ...]
+    outcome_rules: tuple[Rule, ...]
+    theory_rules: tuple[Rule, ...]
+    design_rules: tuple[Rule, ...]
+    rigor_rules: tuple[Rule, ...]
+    limitation_rules: tuple[Rule, ...]
+    default_method: str = "Analytical / Conceptual Study"
+    default_outcome: str = "General Analytical / Domain Metric"
+    default_validation_label: str = "Conceptual / Argumentative Only"
+
+
+# Shared cross-cutting limitation patterns merged with profile-specific ones
+COMMON_LIMITATION_RULES: tuple[Rule, ...] = (
+    Rule("no_real_world_validation", r"\b(lack of (?:real|empirical|field|clinical)|no (?:field|real[- ]world|empirical) (?:data|validation|experiments?)|not validated against real)\b", scope="limitations"),
+    Rule("stylized_or_simplified_assumptions", r"\b(simplif(?:ied|ying) assumption|stylized|idealized|synthetic (?:data|scenario|layout|benchmark)|toy (?:model|example))\b", scope="limitations"),
+    Rule("small_sample_or_single_case", r"\b(small sample|limited (?:sample|dataset|number of cases)|single (?:case|site|hospital|city|dataset|benchmark))\b", scope="limitations"),
+    Rule("computational_cost_scalability", r"\b(computational(?:ly)? (?:expensive|cost|burden|complexity)|scalability|runtime overhead|memory constraint)\b", scope="limitations"),
+    Rule("generalizability_external_validity", r"\b(generalizab(?:le|ility)|external validity|transferability|domain shift|distribution shift|out[- ]of[- ]distribution)\b", scope="limitations"),
+    Rule("unmodeled_confounders_or_behavior", r"\b(unobserved confound|omitted variable|human behavior|panic|non[- ]compliance|cognitive bias|unmodeled)\b", scope="limitations"),
+    Rule("data_quality_or_missingness", r"\b(missing data|measurement error|reporting bias|self[- ]reported|noisy label|incomplete record)\b", scope="limitations"),
+)
+
+
+SAFETY_EVACUATION_PROFILE = DomainProfile(
+    profile_id="safety_evacuation",
+    display_name="Safety, Evacuation & Healthcare Operations",
+    description="Crowd/pedestrian dynamics, building & hospital evacuation, fire safety, resilience engineering, and healthcare dispatch/operations.",
+    domain_tags=(
+        "evacuation_safety",
+        "hospital_ops",
+        "assisted_evacuation",
+        "crowd_simulation",
+        "evacuation_advisor_zeng",
+        "evacuation_wheelchair_empirical",
+        "broad_safety_and_nature",
+        "classic_safety_theory",
+    ),
+    journal_group_hints=(
+        "safety science",
+        "hospital ops",
+        "wheelchair",
+        "guang zeng",
+        "人群运动与疏散仿真",
+        "医院",
+    ),
+    keyword_hints=(
+        "evacuation", "egress", "pedestrian", "crowd dynamics", "fire safety",
+        "wheelchair", "hospital ward", "handover", "patient transport", "safety culture",
+    ),
+    method_rules=(
+        Rule("Review / Meta-analysis", r"\b(systematic review|scoping review|meta[- ]analysis|bibliometric|literature review|state[- ]of[- ]the[- ]art review)\b", 2.0, "title"),
+        Rule("Controlled Pedestrian / Crowd Experiment", r"\b(controlled experiment|laboratory experiment|human subjects? experiment|pedestrian experiment|single[- ]file experiment|bottleneck experiment|trajectory extraction)\b", 1.8, "method"),
+        Rule("Field Drill / Observational Study", r"\b(evacuation drill|fire drill|field observation|hospital drill|unannounced drill|actual evacuation|in[- ]situ measurement)\b", 1.8, "method"),
+        Rule("Agent-Based / Cellular Automata Simulation", r"\b(agent[- ]based|cellular automat|social force|microscopic simulation|pathfinder|anylogic|netlogo|pedsim|discrete[- ]event simulation)\b", 1.5, "method"),
+        Rule("Optimization / Operations Research / Scheduling", r"\b(mixed[- ]integer|milp|integer programming|routing optimization|dispatch(?:ing)?|scheduling|queueing|stochastic programming|robust optimization)\b", 1.4, "method"),
+        Rule("Fire / Smoke / Hazard Physics Modeling", r"\b(fds|fire dynamics simulator|cfd|computational fluid dynamics|smoke propagation|aset|rset|toxicity|pyrosim)\b", 1.4, "method"),
+        Rule("Statistical / Risk / Reliability Analysis", r"\b(bayesian network|fault tree|bow[- ]tie|reliability|survival analysis|regression|structural equation|survey|questionnaire)\b", 1.2, "method"),
+        Rule("Safety Governance / Conceptual Framework", r"\b(resilience engineering|safety[- ]ii|stamp|stpa|fram|safety culture|governance|regulatory framework)\b", 1.1, "body"),
+    ),
+    validation_ladder=(
+        ValidationTierRule(4, "L4: In-Situ Field Drill / Real Incident Calibration", r"\b(evacuation drill|fire drill|real[- ]world incident|hospital drill|validated against (?:real|field|actual) (?:evacuation|drill)|in[- ]situ observation)\b", "method"),
+        ValidationTierRule(3, "L3: Controlled Human / Lab Experiment or Primary Empirical Data", r"\b(controlled experiment|laboratory experiment|virtual reality|vr (?:experiment|research tool|study)|experimental trajectory|participants? were recruited|survey of \d+|semi[- ]structured interview|empirical dataset from \d+)\b", "method"),
+        ValidationTierRule(2, "L2: Benchmark / Standard / Cross-Model Verification", r"\b(imo guideline|nist|sfpe|fundamental diagram|benchmark against|compared with (?:pathfinder|fds|empirical curve|published experiment)|analytical verification)\b", "method"),
+        ValidationTierRule(1, "L1: Literature-Parameterized Simulation + Sensitivity Analysis", r"\b(parameter(?:s)? (?:were |are )?(?:taken|adopted|derived|calibrated) from (?:the )?literature|adopted from (?:studies|previous|existing)|based on (?:anonymized|published|historical)|monte carlo|sensitivity analysis|paired simulation|agent[- ]based simulation|cellular automat|ablation)\b", "method"),
+    ),
+    outcome_rules=(
+        Rule("Evacuation Time / Flow / Bottleneck", r"\b(evacuation time|clearance time|rset|egress time|flow rate|bottleneck|congestion|queue length|delay)\b", 1.3, "body"),
+        Rule("Equity / Vulnerable Group Delay / Allocation", r"\b(equity|fairness|gini|vulnerable|wheelchair|mobility[- ]impaired|assisted|priority|redistribution|tail risk)\b", 1.4, "body"),
+        Rule("Hazard Exposure / ASET-RSET / Casualty", r"\b(aset|smoke|visibility|toxic|fed\b|fractional effective dose|casualt|fatality|injury|exposure)\b", 1.3, "body"),
+        Rule("System Resilience / Reliability / Governance", r"\b(resilience|reliability|recovery|robustness|safety performance|compliance|near[- ]miss|incident rate)\b", 1.2, "body"),
+    ),
+    theory_rules=(
+        Rule("Sociotechnical Systems / Resilience Engineering", r"\b(sociotechnical|resilience engineering|safety[- ]ii|stamp|stpa|fram|high[- ]reliability|normal accidents)\b", 1.3, "body"),
+        Rule("Crowd Physics / Fundamental Diagram", r"\b(social force|fundamental diagram|self[- ]organization|lane formation|faster[- ]is[- ]slower|herding)\b", 1.3, "body"),
+        Rule("Queueing / Scheduling / Dispatch Theory", r"\b(queueing|scheduling|dispatch|eligibility|handover|handoff|resource allocation|bottleneck)\b", 1.3, "body"),
+        Rule("Behavioral / Protective Action Decision", r"\b(protective action|padm|pre[- ]evacuation|affiliation|social influence|wayfinding|risk perception)\b", 1.2, "body"),
+    ),
+    design_rules=(
+        Rule("Paired / Common Random Numbers (CRN)", r"\b(common random numbers|paired simulation|paired comparison|matched pair|counterfactual scenario)\b", 1.5, "method"),
+        Rule("Factorial / Multi-Scenario Comparative", r"\b(factorial design|scenario analysis|comparative simulation|policy comparison|what[- ]if)\b", 1.1, "method"),
+        Rule("Randomized / Controlled Trial", r"\b(randomized|randomised|control group|within[- ]subject|between[- ]subject)\b", 1.3, "method"),
+        Rule("Observational / Cross-Sectional / Case Study", r"\b(case study|observational|cross[- ]sectional|retrospective|longitudinal)\b", 1.0, "method"),
+    ),
+    rigor_rules=(
+        Rule("Global Sensitivity (Sobol / LHS / Morris / PRCC)", r"\b(sobol|latin hypercube|lhs|morris|prcc|global sensitivity)\b", 1.6, "body"),
+        Rule("Multi-Seed Monte Carlo + Uncertainty Intervals", r"\b(monte carlo|replications?|random seeds?|confidence interval|bootstrap|quantile|percentile)\b", 1.3, "body"),
+        Rule("One-at-a-Time (OAT) / Parametric Sweep", r"\b(sensitivity analysis|parameter sweep|perturbation|robustness check|varying the)\b", 1.0, "body"),
+    ),
+    limitation_rules=COMMON_LIMITATION_RULES + (
+        Rule("no_fire_smoke_hazard_coupling", r"\b(fire dynamics|smoke|toxicity|heat|hazard (?:not|was not) (?:modeled|included|coupled)|without (?:fire|smoke))\b", scope="limitations"),
+        Rule("single_or_stylized_building_layout", r"\b(stylized|archetype|single (?:building|floor|ward|layout)|generic layout|hypothetical building)\b", scope="limitations"),
+        Rule("simplified_equipment_or_clinical_constraints", r"\b(medical equipment|clinical condition|oxygen|stretcher|two[- ]person lift|staff fatigue|training)\b", scope="limitations"),
+    ),
+    default_method="Safety Analysis / Conceptual Model",
+    default_outcome="Safety Performance / Risk Profile",
+    default_validation_label="L0: Conceptual / Review / No Empirical Validation",
+)
+
+
+AI_CS_SYSTEMS_PROFILE = DomainProfile(
+    profile_id="ai_cs_systems",
+    display_name="AI, Machine Learning, Multi-Agent & Computer Systems",
+    description="Foundation models, reasoning, LLM agents, multi-agent planning, robotics, software engineering, and distributed/data systems.",
+    domain_tags=(
+        "foundation_reasoning",
+        "ai_agents",
+        "multiagent_planning",
+        "multimodal_robotics",
+        "systems_data",
+        "software_evaluation",
+        "ai_cs_surveys",
+        "simulation_twin",
+        "inference_sci_computing",
+    ),
+    journal_group_hints=(
+        "计算机与仿真",
+        "foundation",
+        "agent",
+        "systems",
+        "software",
+        "robotics",
+    ),
+    keyword_hints=(
+        "large language model", "llm", "transformer", "reinforcement learning", "multi-agent",
+        "benchmark", "ablation", "neural network", "distributed system", "digital twin", "robotics",
+    ),
+    method_rules=(
+        Rule("Survey / Taxonomy / Position Paper", r"\b(survey|taxonomy|comprehensive review|systematic literature review|position paper|roadmap)\b", 2.8, "title"),
+        Rule("Foundation Model / LLM Reasoning & Alignment", r"\b(large language model|llm|chain[- ]of[- ]thought|rlhf|grpo|ppo|instruction tuning|fine[- ]tuning|reasoning model|alignment)\b", 1.6, "method"),
+        Rule("Multi-Agent / Planning / RL System", r"\b(multi[- ]agent|marl|reinforcement learning|markov decision process|pomdp|mcts|planner|tool[- ]use|agentic)\b", 1.5, "method"),
+        Rule("Deep Learning / Multimodal / Robotics", r"\b(vision[- ]language|multimodal|diffusion|transformer|robotics|manipulation|embodied|sim[- ]to[- ]real)\b", 1.4, "method"),
+        Rule("Systems / Architecture / Data Engineering", r"\b(distributed system|scheduler|kernel|latency|throughput|compiler|database|query engine|gpu|kv cache|serving system)\b", 1.5, "method"),
+        Rule("Benchmark / Evaluation Harness", r"\b(benchmark|evaluation suite|leaderboard|dataset|red[- ]teaming|safety evaluation|metric)\b", 1.4, "title"),
+        Rule("Digital Twin / High-Fidelity Simulation", r"\b(digital twin|co[- ]simulation|cyber[- ]physical|physics engine|simulator)\b", 1.3, "method"),
+    ),
+    validation_ladder=(
+        ValidationTierRule(4, "L4: Production Deployment / Live System or Real-Robot Evaluation", r"\b(production (?:deployment|traffic|cluster|workload)|real[- ]world robot|physical robot|deployed in production|live A/B test)\b", "method"),
+        ValidationTierRule(3, "L3: Multi-Benchmark Empirical Evaluation + Ablations", r"\b(ablation stud|outperforms|state[- ]of[- ]the[- ]art|baselines? across|evaluated on \d+ benchmarks?|pass@|mmlu|gsm8k|swe[- ]bench|humaneval|imagenet)\b", "results"),
+        ValidationTierRule(2, "L2: Single-Benchmark / Controlled Simulator / Synthetic Evaluation", r"\b(evaluated on|benchmark|synthetic (?:task|dataset|workload)|simulation environment|microbenchmark)\b", "method"),
+        ValidationTierRule(1, "L1: Prototype / Case Demonstration / Theoretical Analysis", r"\b(proof of concept|prototype|case study|qualitative example|theorem|complexity bound)\b", "method"),
+    ),
+    outcome_rules=(
+        Rule("Task Accuracy / Reasoning / Pass@k", r"\b(accuracy|f1|pass@\d|exact match|success rate|bleu|rouge|win rate|reward|benchmark score)\b", 1.4, "results"),
+        Rule("Latency / Throughput / Compute Efficiency", r"\b(latency|throughput|flops|memory footprint|speedup|tokens per second|scaling law|cost reduction)\b", 1.4, "results"),
+        Rule("Safety / Alignment / Robustness / Hallucination", r"\b(hallucination|jailbreak|safety|alignment|robustness|calibration|adversarial|bias|fairness)\b", 1.3, "body"),
+        Rule("Coordination / Planning / Sample Efficiency", r"\b(sample efficiency|regret|convergence|coordination|makespan|collision rate)\b", 1.2, "results"),
+    ),
+    theory_rules=(
+        Rule("Statistical Learning / Scaling / Information Theory", r"\b(generalization bound|scaling law|pac[- ]bayes|information bottleneck|kl divergence|convergence rate)\b", 1.3, "body"),
+        Rule("Game Theory / Mechanism Design / MDP", r"\b(nash equilibrium|markov decision|pomdp|game theory|mechanism design|regret bound|bellman)\b", 1.3, "body"),
+        Rule("Systems Performance / Queueing / Concurrency", r"\b(queueing|scheduling|consistency|fault tolerance|distributed consensus|memory hierarchy)\b", 1.2, "body"),
+        Rule("Software Engineering / Verification / Formal Methods", r"\b(formal verification|model checking|static analysis|specification|testing|program synthesis)\b", 1.2, "body"),
+    ),
+    design_rules=(
+        Rule("Controlled Baseline + Ablation Study", r"\b(ablation|compared against|baseline|controlled comparison)\b", 1.4, "results"),
+        Rule("Scaling / Compute-Matched Experiment", r"\b(scaling|iso[- ]flop|compute[- ]matched|parameter sweep|hyperparameter)\b", 1.3, "results"),
+        Rule("Human Evaluation / User Study", r"\b(human evaluation|annotator|user study|inter[- ]annotator|likert)\b", 1.2, "results"),
+        Rule("Formal Proof / Theoretical Analysis", r"\b(theorem|lemma|proposition|proof|asymptotic)\b", 1.1, "body"),
+    ),
+    rigor_rules=(
+        Rule("Multi-Seed / Statistical Significance / Error Bars", r"\b(multiple seeds|random seeds|standard deviation|confidence interval|p[- ]value|bootstrap|paired t[- ]test)\b", 1.5, "results"),
+        Rule("Systematic Ablation & Hyperparameter Sensitivity", r"\b(ablation|sensitivity analysis|hyperparameter|robustness to)\b", 1.3, "results"),
+        Rule("Qualitative / Single-Run Evaluation", r"\b(case study|qualitative|example output)\b", 0.8, "results"),
+    ),
+    limitation_rules=COMMON_LIMITATION_RULES + (
+        Rule("benchmark_contamination_or_eval_bias", r"\b(data contamination|benchmark saturation|llm[- ]as[- ]a[- ]judge|evaluation bias|prompt sensitivity)\b", scope="limitations"),
+        Rule("hallucination_or_reliability_risk", r"\b(hallucinat|unreliable|failure mode|safety risk|misalignment|brittle)\b", scope="limitations"),
+        Rule("closed_weights_or_api_dependency", r"\b(closed[- ]source|proprietary|api cost|black[- ]box model|reproducibility)\b", scope="limitations"),
+    ),
+    default_method="Computational / AI Methodology",
+    default_outcome="Benchmark / System Performance",
+    default_validation_label="L0: Position / Survey / Conceptual",
+)
+
+
+MATH_STAT_NUMERICAL_PROFILE = DomainProfile(
+    profile_id="math_stat_numerical",
+    display_name="Statistics, Numerical Analysis, Optimization & Control",
+    description="Statistical modeling, causal inference, Bayesian/MCMC, PDE/ODE numerical schemes, scientific computing, operations research, and control theory.",
+    domain_tags=(
+        "statistical_modeling",
+        "numerical_analysis",
+        "mathematical_modeling",
+        "operations_decision",
+        "ieee_control_mas_its",
+        "mcm_icm_o_award",
+    ),
+    journal_group_hints=(
+        "statistical modeling",
+        "numerical analysis",
+        "ieee control",
+        "运筹与决策",
+        "数模与科学计算",
+        "mcm",
+    ),
+    keyword_hints=(
+        "estimator", "asymptotic", "bayesian", "finite element", "finite difference", "runge-kutta",
+        "convergence rate", "lyapunov", "control barrier", "convex optimization", "milp", "pde",
+    ),
+    method_rules=(
+        Rule("Review / Tutorial / Monograph", r"\b(review|survey|tutorial|primer|overview of)\b", 1.8, "title"),
+        Rule("Bayesian / MCMC / Probabilistic Inference", r"\b(bayesian|mcmc|markov chain monte carlo|variational inference|posterior|hierarchical model|gaussian process|stan)\b", 1.5, "method"),
+        Rule("Causal Inference / Econometrics / High-Dim Stats", r"\b(causal inference|propensity score|instrumental variable|difference[- ]in[- ]differences|double machine learning|conformal prediction|lasso|high[- ]dimensional)\b", 1.5, "method"),
+        Rule("PDE/ODE Numerical Discretization (FEM/FVM/FDM/Spectral)", r"\b(finite element|finite volume|finite difference|discontinuous galerkin|spectral method|runge[- ]kutta|crank[- ]nicolson|time integration|stiff)\b", 1.6, "method"),
+        Rule("Numerical Linear Algebra / Preconditioning / Solvers", r"\b(krylov|gmres|conjugate gradient|preconditioner|multigrid|low[- ]rank|svd|eigenvalue|sparse solver)\b", 1.5, "method"),
+        Rule("Control Theory / Stability / Multi-Agent Control", r"\b(lyapunov|control barrier|model predictive control|mpc|consensus|formation control|h[- ]infinity|feedback control|kalman filter)\b", 1.6, "method"),
+        Rule("Optimization / Operations Research / Scheduling", r"\b(mixed[- ]integer|milp|convex optimization|stochastic programming|distributionally robust|column generation|branch[- ]and[- ]bound|vehicle routing)\b", 1.5, "method"),
+        Rule("SciML / PINNs / Surrogate & Reduced-Order Modeling", r"\b(physics[- ]informed|pinn|neural operator|reduced[- ]order|pod\b|surrogate model|polynomial chaos)\b", 1.4, "method"),
+    ),
+    validation_ladder=(
+        ValidationTierRule(4, "L4: Rigorous Proof + Real-World Empirical / Engineering Application", r"\b((?:theorem|lemma|proof).{0,500}(?:real[- ]world|empirical data|clinical data|field data|case study)|(?:real[- ]world|empirical dataset).{0,500}(?:theorem|convergence proof|error bound))\b", "body"),
+        ValidationTierRule(3, "L3: Formal Theoretical Proof + Numerical / Monte Carlo Verification", r"\b(theorem|lemma|proposition|error estimate|convergence rate|lyapunov).{0,800}(numerical experiment|simulation study|monte carlo|benchmark problem|benchmark instance|test case|mesh refinement)\b", "body"),
+        ValidationTierRule(2, "L2: Numerical Benchmark / Synthetic Simulation Verification", r"\b(numerical experiment|simulation study|monte carlo|order of accuracy|mesh refinement|convergence test|benchmark instances?|numerical examples?|demonstrate.{0,40}effectiveness|solve.{0,30}(?:pde|differential equation)|empirical evaluation|black[- ]box.{0,30}models?)\b", "method"),
+        ValidationTierRule(1, "L1: Pure Theoretical Proof / Analytical Derivation", r"\b(theorem|lemma|corollary|proposition|proof|a priori|a posteriori|asymptotic normality)\b", "body"),
+    ),
+    outcome_rules=(
+        Rule("Convergence Rate / Error Bound / Stability", r"\b(error estimate|error bound|order of accuracy|convergence rate|l2 error|stability|consistency|asymptotic)\b", 1.5, "body"),
+        Rule("Statistical Estimation / Coverage / Power", r"\b(bias|variance|mse|rmse|coverage probability|type i error|statistical power|credible interval|crlb|identifiability)\b", 1.4, "body"),
+        Rule("Optimality Gap / Objective / Runtime", r"\b(optimality gap|objective value|computational time|wall[- ]clock|speedup|pareto|regret)\b", 1.3, "results"),
+        Rule("Control Tracking / Safety Invariance / Consensus", r"\b(tracking error|consensus|forward invariance|input[- ]to[- ]state stability|collision avoidance)\b", 1.3, "body"),
+    ),
+    theory_rules=(
+        Rule("Asymptotic / Non-Asymptotic Statistical Theory", r"\b(asymptotic|minimax|cramer[- ]rao|fisher information|consistency|semiparametric|concentration inequality)\b", 1.4, "body"),
+        Rule("Numerical Analysis / Functional Analysis", r"\b(sobolev|lax[- ]milgram|inf[- ]sup|galerkin|cfl condition|energy stability|spectral radius)\b", 1.4, "body"),
+        Rule("Convex / Stochastic Optimization Theory", r"\b(duality|kkt|convex|wasserstein|ambiguity set|subgradient|bellman)\b", 1.3, "body"),
+        Rule("Lyapunov / Nonlinear Control & Dynamical Systems", r"\b(lyapunov|control barrier function|invariant set|graph laplacian|hamilton[- ]jacobi|bifurcation)\b", 1.4, "body"),
+    ),
+    design_rules=(
+        Rule("Theoretical Derivation + Simulation Study", r"\b(theorem|proposition).{0,600}(simulation|numerical)\b", 1.4, "body"),
+        Rule("Monte Carlo / Factorial Simulation Study", r"\b(monte carlo|simulation study|synthetic data|replications)\b", 1.2, "method"),
+        Rule("Real-Data Case Study / Benchmark Suite", r"\b(real data|case study|benchmark library|miplib|uci|empirical application)\b", 1.2, "results"),
+        Rule("Pure Mathematical Proof", r"\b(proof|theorem|lemma|corollary)\b", 1.0, "body"),
+    ),
+    rigor_rules=(
+        Rule("Mesh/Step Refinement & Convergence Order Verification", r"\b(mesh refinement|grid convergence|order of accuracy|log[- ]log|step size)\b", 1.5, "results"),
+        Rule("Global Sensitivity / UQ / Coverage Check", r"\b(sobol|uncertainty quantification|bootstrap|coverage|sensitivity analysis|robustness)\b", 1.3, "results"),
+        Rule("Parametric / Ablation Check", r"\b(ablation|varying|parameter study|stress test)\b", 1.0, "results"),
+    ),
+    limitation_rules=COMMON_LIMITATION_RULES + (
+        Rule("regularity_or_identifiability_assumptions", r"\b(regularity condition|smoothness assumption|identifiability|collinearity|ill[- ]posed|convexity assumption)\b", scope="limitations"),
+        Rule("curse_of_dimensionality", r"\b(curse of dimensionality|high[- ]dimensional|stiffness|mesh generation)\b", scope="limitations"),
+    ),
+    default_method="Mathematical / Statistical Formulation",
+    default_outcome="Estimation / Convergence / Optimality",
+    default_validation_label="L0: Expository / Conceptual / Review",
+)
+
+
+PHILOSOPHY_ETHICS_PROFILE = DomainProfile(
+    profile_id="philosophy_ethics",
+    display_name="Philosophy, Risk Ethics & Science Policy",
+    description="Normative ethics, risk imposition, consent, distributive justice, epistemology, philosophy of science, and governance/policy.",
+    domain_tags=(
+        "philosophy_risk_ethics",
+        "classic_philosophy_epistemology",
+        "public_choice_behavior",
+    ),
+    journal_group_hints=(
+        "philosophy",
+        "ethics",
+        "公共选择与行为",
+    ),
+    keyword_hints=(
+        "ethics", "moral", "consent", "justice", "epistemology", "precautionary", "risk imposition",
+        "deontological", "contractualism", "normative", "fairness", "triage",
+    ),
+    method_rules=(
+        Rule("Normative / Conceptual Ethical Analysis", r"\b(normative|moral (?:duty|obligation|permissibility)|contractualism|consequentialism|deontolog|virtue ethics|rights[- ]based|thought experiment)\b", 1.6, "body"),
+        Rule("Applied / Bioethics / Risk Governance Analysis", r"\b(bioethics|clinical ethics|triage|corridor care|informed consent|precautionary principle|risk governance|public health ethics|ai ethics)\b", 1.6, "body"),
+        Rule("Epistemology / Philosophy of Science & Modeling", r"\b(epistemolog|philosophy of science|inductive risk|scientific model|idealization|underdetermination|falsification|bayesian epistemology)\b", 1.5, "body"),
+        Rule("Empirical Ethics / Experimental Philosophy / Policy Survey", r"\b(survey|interview|focus group|experimental philosophy|vignette|qualitative study|thematic analysis)\b", 1.4, "method"),
+        Rule("Literature Review / Legal-Regulatory Analysis", r"\b(systematic review|legal framework|statutory|regulation|guidance|policy analysis|code of ethics)\b", 1.3, "body"),
+    ),
+    validation_ladder=(
+        ValidationTierRule(4, "L4: Primary Empirical Ethics / Stakeholder Study + Normative Synthesis", r"\b(semi[- ]structured interview|focus group|survey of \d+|empirical bioethics|vignette experiment)\b", "method"),
+        ValidationTierRule(3, "L3: Real Institutional / Legal / Regulatory Case Analysis", r"\b(nhs|court ruling|statute|regulation|building code|hospital policy|case analysis|official inquiry|historical case)\b", "body"),
+        ValidationTierRule(2, "L2: Structured Counterexample / Thought-Experiment & Objection-Reply", r"\b(thought experiment|counterexample|objection|reply to|contrast case|dilemma)\b", "body"),
+        ValidationTierRule(1, "L1: Conceptual Clarification / Taxonomic Framework", r"\b(distinction between|conceptual framework|taxonomy|clarify|definition of|transparency by design|normative|ethical (?:framework|principles?|tools?)|reliability|trust in ai)\b", "body"),
+    ),
+    outcome_rules=(
+        Rule("Permissibility / Rights / Consent Boundaries", r"\b(permissibility|consent|autonomy|rights|bystander|imposition of risk|legitimacy|accountability)\b", 1.5, "body"),
+        Rule("Distributive Justice / Fairness / Triage Equity", r"\b(justice|fairness|priority|worst[- ]off|vulnerable|triage|allocation|inequality|equity)\b", 1.5, "body"),
+        Rule("Epistemic Reliability / Inductive Risk / Justification", r"\b(inductive risk|justification|evidence|uncertainty|epistemic|transparency|trust)\b", 1.3, "body"),
+        Rule("Policy / Institutional Governance Recommendations", r"\b(governance|policy|regulation|oversight|audit|institutional duty|standard of care)\b", 1.3, "body"),
+    ),
+    theory_rules=(
+        Rule("Contractualism / Rights / Deontology", r"\b(scanlon|rawls|kant|contractualism|deontolog|rights|justifiability to each person)\b", 1.5, "body"),
+        Rule("Consequentialism / Utilitarianism / Expected Utility", r"\b(utilitarian|consequentialis|expected utility|cost[- ]benefit|aggregation|prioritarian)\b", 1.4, "body"),
+        Rule("Risk Ethics & Precautionary Principle", r"\b(risk imposition|hansson|frowe|precautionary|acceptable risk|catastrophic risk|moral hazard)\b", 1.5, "body"),
+        Rule("Philosophy of Science & Inductive Risk", r"\b(popper|kuhn|lakatos|douglas|inductive risk|values in science|model idealization)\b", 1.4, "body"),
+    ),
+    design_rules=(
+        Rule("Objection-Reply / Dialectical Argument", r"\b(objection|counterargument|response|dialectic|defend the thesis)\b", 1.3, "body"),
+        Rule("Case-Based Normative Analysis", r"\b(case study|real[- ]world case|institutional example|clinical scenario)\b", 1.2, "body"),
+        Rule("Empirical / Qualitative Design", r"\b(interview|survey|ethnograph|content analysis|grounded theory)\b", 1.3, "method"),
+    ),
+    rigor_rules=(
+        Rule("Explicit Boundary Conditions & Scope Qualifications", r"\b(scope|boundary condition|does not imply|caveat|under the condition|prima facie|pro tanto)\b", 1.3, "body"),
+        Rule("Multi-Framework Comparison", r"\b(compare|contrast|versus|rival account|alternative view)\b", 1.1, "body"),
+    ),
+    limitation_rules=COMMON_LIMITATION_RULES + (
+        Rule("normative_scope_or_jurisdiction_limit", r"\b(jurisdiction|legal system|cultural context|scope of this paper|non[- ]ideal)\b", scope="limitations"),
+    ),
+    default_method="Normative / Conceptual Analysis",
+    default_outcome="Ethical / Epistemic / Governance Principle",
+    default_validation_label="L0: Commentary / Editorial / Short Note",
+)
+
+
+INTERDISCIPLINARY_SCIENCE_PROFILE = DomainProfile(
+    profile_id="interdisciplinary_science",
+    display_name="Interdisciplinary Earth, Urban, Energy & Complex Systems",
+    description="Climate hazards, ecology, urban/spatial systems, energy, infrastructure, complex networks, and empirical natural/social sciences.",
+    domain_tags=(
+        "climate_hazards",
+        "ecology_food",
+        "complex_systems",
+        "urban_spatial",
+        "engineering_infrastructure",
+        "energy_industry",
+        "sports_culture",
+        "research_articles",
+    ),
+    journal_group_hints=(
+        "跨学科",
+        "nature",
+        "science",
+        "pnas",
+    ),
+    keyword_hints=(
+        "climate", "urban", "network", "ecology", "energy", "infrastructure", "spatial", "complex system",
+    ),
+    method_rules=(
+        Rule("Review / Perspective / Synthesis", r"\b(review|perspective|synthesis|meta[- ]analysis|roadmap)\b", 1.8, "title"),
+        Rule("Earth / Climate / Physical Process Modeling", r"\b(climate model|cmip|hydrological|atmospheric|coupled model|finite element|fluid dynamics|energy system model)\b", 1.5, "method"),
+        Rule("Remote Sensing / Geospatial / Urban Analytics", r"\b(remote sensing|satellite|gis|spatial analysis|mobility data|gps|openstreetmap|land use|kriging)\b", 1.5, "method"),
+        Rule("Complex Network / Dynamical Systems Modeling", r"\b(complex network|cascading failure|percolation|network topology|epidemic|dynamical system|phase transition|agent[- ]based)\b", 1.5, "method"),
+        Rule("Empirical / Econometric / Statistical Modeling", r"\b(panel data|regression|causal|machine learning|random forest|deep learning|time series|bayesian|survival)\b", 1.3, "method"),
+        Rule("Field / Laboratory / Observational Measurement", r"\b(field campaign|sampling|sensor|observational record|in[- ]situ|experiment)\b", 1.4, "method"),
+    ),
+    validation_ladder=(
+        ValidationTierRule(4, "L4: Multi-Site Observational / Long-Term Empirical Validation", r"\b(validated against (?:observations|satellite|station|historical|empirical)|out[- ]of[- ]sample|multi[- ]site|global (?:dataset|spatially explicit|estimates)|observational record)\b", "results"),
+        ValidationTierRule(3, "L3: Regional / Case-Specific Empirical Data Calibration", r"\b(calibrated (?:to|against|using)|historical data|case study of|empirical data from|cross[- ]validation|replicable|forecasting|real[- ]world (?:data|market|prices?))\b", "method"),
+        ValidationTierRule(2, "L2: Cross-Model / Ensemble / Benchmark Comparison", r"\b(ensemble|model intercomparison|cmip|compared with (?:existing|baseline)|benchmark)\b", "method"),
+        ValidationTierRule(1, "L1: Stylized Model / Scenario Projection + Sensitivity", r"\b(scenario|projection|stylized|sensitivity analysis|monte carlo|synthetic network)\b", "method"),
+    ),
+    outcome_rules=(
+        Rule("Hazard / Resilience / Infrastructure Risk", r"\b(hazard|flood|heatwave|wildfire|resilience|cascading failure|vulnerability|damage|mortality)\b", 1.4, "body"),
+        Rule("Spatial / Mobility / Urban Accessibility", r"\b(accessibility|mobility|commut|urban|spatial inequality|segregation|congestion)\b", 1.3, "body"),
+        Rule("Sustainability / Emissions / Resource Efficiency", r"\b(emissions|carbon|renewable|energy efficiency|yield|biodiversity|sustainability)\b", 1.3, "body"),
+        Rule("System Dynamics / Tipping Points / Scaling", r"\b(tipping point|phase transition|scaling|synchronization|bifurcation|emergence)\b", 1.3, "body"),
+    ),
+    theory_rules=(
+        Rule("Complex Systems & Network Science", r"\b(complex system|network science|self[- ]organization|cascading|scale[- ]free|percolation)\b", 1.3, "body"),
+        Rule("Socio-Ecological / Coupled Human-Natural Systems", r"\b(socio[- ]ecological|coupled human|adaptation|resilience|sustainability|planetary boundaries)\b", 1.3, "body"),
+        Rule("Spatial / Urban & Regional Science", r"\b(central place|gravity model|spatial autocorrelation|agglomeration|urban scaling)\b", 1.2, "body"),
+    ),
+    design_rules=(
+        Rule("Natural Experiment / Quasi-Experimental", r"\b(natural experiment|difference[- ]in[- ]differences|instrumental variable|event study|regression discontinuity)\b", 1.4, "method"),
+        Rule("Multi-Scenario / Ensemble Projection", r"\b(ssp|rcp|scenario|ensemble|counterfactual)\b", 1.2, "method"),
+        Rule("Longitudinal / Spatio-Temporal Panel", r"\b(longitudinal|spatio[- ]temporal|panel|time series|decadal)\b", 1.2, "method"),
+    ),
+    rigor_rules=(
+        Rule("Ensemble / Uncertainty Quantification / Cross-Validation", r"\b(ensemble|uncertainty|cross[- ]validation|bootstrap|monte carlo|confidence interval)\b", 1.4, "results"),
+        Rule("Sensitivity & Robustness Checks", r"\b(sensitivity|robustness|placebo|alternative specification)\b", 1.2, "results"),
+    ),
+    limitation_rules=COMMON_LIMITATION_RULES + (
+        Rule("spatial_temporal_resolution_limit", r"\b(coarse resolution|spatial resolution|temporal resolution|downscaling|reanalysis uncertainty)\b", scope="limitations"),
+    ),
+    default_method="Empirical / Modeling Study",
+    default_outcome="System / Environmental / Spatial Outcome",
+    default_validation_label="L0: Perspective / Review / Conceptual",
+)
+
+
+PROFILES: dict[str, DomainProfile] = {
+    p.profile_id: p
+    for p in (
+        SAFETY_EVACUATION_PROFILE,
+        AI_CS_SYSTEMS_PROFILE,
+        MATH_STAT_NUMERICAL_PROFILE,
+        PHILOSOPHY_ETHICS_PROFILE,
+        INTERDISCIPLINARY_SCIENCE_PROFILE,
+    )
+}
+
+
+def route_profile(
+    domain_tag: str | None,
+    journal_group: str | None,
+    journal: str | None,
+    title: str | None,
+    abstract: str | None,
+) -> DomainProfile:
+    """Deterministically route a paper to the most appropriate domain profile."""
+    dt = (domain_tag or "").strip().lower()
+    jg = (journal_group or "").strip().lower()
+    jn = (journal or "").strip().lower()
+
+    # 1. Exact domain_tag match — EXCEPT catch-all tags like 'broad_safety_and_nature'
+    # which contain multidisciplinary Nature/Science/Ethics papers that should be routed
+    # by content keywords first.
+    catch_all_tags = {"broad_safety_and_nature", "research_articles"}
+    if dt and dt not in catch_all_tags:
+        for prof in PROFILES.values():
+            if dt in prof.domain_tags:
+                return prof
+
+    # 2. Content keyword scoring over title + abstract for catch-all tags or untagged papers
+    blob = f"{title or ''} {abstract or ''}".lower()
+    if dt in catch_all_tags or not dt:
+        best_prof = None
+        best_score = 0
+        for prof in PROFILES.values():
+            score = sum(1 for kw in prof.keyword_hints if kw in blob)
+            if score > best_score:
+                best_score = score
+                best_prof = prof
+        if best_prof is not None and best_score >= 2:
+            return best_prof
+
+    # 3. Journal group / journal substring match
+    meta = f"{jg} {jn}"
+    for prof in PROFILES.values():
+        if any(h in meta for h in prof.journal_group_hints):
+            return prof
+
+    # 4. Fallback keyword scoring
+    best_prof = INTERDISCIPLINARY_SCIENCE_PROFILE
+    best_score = 0
+    for prof in PROFILES.values():
+        score = sum(1 for kw in prof.keyword_hints if kw in blob)
+        if score > best_score:
+            best_score = score
+            best_prof = prof
+    return best_prof
