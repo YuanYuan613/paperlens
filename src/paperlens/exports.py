@@ -161,7 +161,8 @@ def to_ris(records: list[dict[str, Any]]) -> str:
             lines.append(f"DO  - {r['doi']}")
             lines.append(f"UR  - https://doi.org/{r['doi']}")
         if r.get("abstract"):
-            lines.append(f"AB  - {re.sub(r'\\s+', ' ', r['abstract']).strip()[:1800]}")
+            clean_abs = re.sub(r"\s+", " ", r["abstract"]).strip()[:1800]
+            lines.append(f"AB  - {clean_abs}")
         if r.get("method_primary"):
             lines.append(f"KW  - {r['method_primary']}")
         if r.get("profile_id"):

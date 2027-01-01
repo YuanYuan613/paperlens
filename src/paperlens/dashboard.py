@@ -372,6 +372,8 @@ def build_dashboard_html(
     else:
         code_kpi = f"{loc['kpi_code_na']} <span class='sub'>{loc['kpi_code_na_sub']}</span>"
 
+    footer_text = html.escape(loc["footer"].format(n=f"{len(records):,}"))
+    venue_tbody = "".join(venue_rows_html) or f"<tr><td colspan='7' class='muted'>{html.escape(loc['no_data'])}</td></tr>"
     records_json = json.dumps(records, ensure_ascii=False).replace("</", "<\\/")
     profile_map_json = json.dumps(
         {pid: _profile_label(pid, use_lang) for pid in analytics["by_profile"]},
@@ -473,7 +475,7 @@ def build_dashboard_html(
     <div class="table-wrap">
       <table>
         <thead><tr><th>{loc['th_venue']}</th><th class="num">{loc['th_papers']}</th><th class="num">{loc['th_ft']}</th><th class="num">{loc['th_h']}</th><th class="num">{loc['th_le2']}</th><th class="num">{loc['th_ge3']}</th><th class="num">{loc['th_code']}</th></tr></thead>
-        <tbody>{''.join(venue_rows_html) or f'<tr><td colspan="7" class="muted">{loc["no_data"]}</td></tr>'}</tbody>
+        <tbody>{venue_tbody}</tbody>
       </table>
     </div>
   </section>
@@ -504,7 +506,7 @@ def build_dashboard_html(
       </table>
     </div>
   </section>
-  <footer>{html.escape(loc['footer'].format(n=f'{len(records):,}'))}</footer>
+  <footer>{footer_text}</footer>
 </main>
 <script>
 const DATA = {records_json};
