@@ -27,8 +27,10 @@ dependencies = []
 
 [project.urls]
 Homepage = "https://github.com/YuanYuan613/paperlens"
+Demo = "https://yuanyuan613.github.io/paperlens/"
 Repository = "https://github.com/YuanYuan613/paperlens"
 Issues = "https://github.com/YuanYuan613/paperlens/issues"
+Changelog = "https://github.com/YuanYuan613/paperlens/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 pdf = ["pypdf>=4.0"]

@@ -1,6 +1,6 @@
 {
   "title": "PaperLens: Zero-Dependency Multi-Domain Academic Paper Analyzer, Bibliometric Engine & Empirical Benchmarker",
-  "description": "A zero-dependency Python 3.10+ research toolkit powered by SQLite FTS5 for ingesting bibliographic corpora (OpenAlex, Crossref, BibTeX, RIS, CSV, JSON), running section-aware multi-domain methodological distillation with rule provenance (--explain), computing publication-grade statistics (Wilson 95% CI, h/g-index, Shannon H' & Pielou's J', two-proportion z-test & exact Fisher's test, Cohen's kappa & weighted ordinal kappa), multi-dimension scoring (paper_dimensions), and generating bilingual (EN/ZH) offline zero-CDN interactive HTML research observatories.",
+  "description": "A zero-dependency Python 3.10+ research toolkit powered by SQLite FTS5 (porter & zero-dependency CJK trigram) for ingesting bibliographic corpora (OpenAlex, Crossref, BibTeX, RIS, CSV, JSON, plus optional local PDF directories), running section-aware multi-domain methodological distillation with rule provenance (--explain), team CSV multi-dimension scoring (paper_dimensions), computing publication-grade statistics (Wilson 95% CI, h/g-index, Shannon H' & Pielou's J', two-proportion z-test & exact Fisher's test, Cohen's kappa & weighted ordinal kappa), and generating bilingual (EN/ZH) offline zero-CDN interactive HTML research observatories.",
   "upload_type": "software",
   "license": "MIT",
   "creators": [

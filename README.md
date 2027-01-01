@@ -9,7 +9,7 @@
 
 **A zero-dependency scientific research toolkit for multi-domain literature distillation, local PDF & API ingestion, CJK/multilingual FTS5 search, statistical venue benchmarking, team multi-dimension scoring, PRISMA evidence synthesis, and offline interactive corpus exploration.**
 
-[English](./README.md) · [中文说明](./README_ZH.md) · [Live Demo (EN)](https://yuanyuan613.github.io/paperlens/sample_observatory.html) · [在线演示看板 (中文)](https://yuanyuan613.github.io/paperlens/sample_observatory_zh.html) · [中文完整使用指南](./docs/USER_GUIDE_ZH.md) · [Methodology & Statistical Spec](./docs/METHODOLOGY.md) · [Contributing Profiles](./docs/CONTRIBUTING_PROFILES.md) · [Changelog](./CHANGELOG.md)
+[English](https://github.com/YuanYuan613/paperlens/blob/main/README.md) · [中文说明](https://github.com/YuanYuan613/paperlens/blob/main/README_ZH.md) · [Live Demo (EN)](https://yuanyuan613.github.io/paperlens/sample_observatory.html) · [在线演示看板 (中文)](https://yuanyuan613.github.io/paperlens/sample_observatory_zh.html) · [中文完整使用指南](https://github.com/YuanYuan613/paperlens/blob/main/docs/USER_GUIDE_ZH.md) · [Methodology & Statistical Spec](https://github.com/YuanYuan613/paperlens/blob/main/docs/METHODOLOGY.md) · [Contributing Profiles](https://github.com/YuanYuan613/paperlens/blob/main/docs/CONTRIBUTING_PROFILES.md) · [Changelog](https://github.com/YuanYuan613/paperlens/blob/main/CHANGELOG.md)
 
 ---
 
@@ -20,16 +20,16 @@
 
 Generate a single-file, zero-CDN HTML observatory in English (`--lang en`) or Chinese (`--lang zh`) with **5 inline SVG charts** (including a multi-dimension rigor **radar chart** backed by `paper_dimensions`), Wilson 95% CI venue baselines, live faceted search, and 1-click BibTeX/CSV export:
 
-![PaperLens English Research Observatory](./docs/assets/dashboard_en.png)
+![PaperLens English Research Observatory](https://raw.githubusercontent.com/YuanYuan613/paperlens/main/docs/assets/dashboard_en.png)
 
-![PaperLens Multi-Dimension Rigor Radar Chart](./docs/assets/radar_en.png)
+![PaperLens Multi-Dimension Rigor Radar Chart](https://raw.githubusercontent.com/YuanYuan613/paperlens/main/docs/assets/radar_en.png)
 
 <details>
 <summary>View Chinese Observatory & Radar Preview (查看全中文交互看板与多维雷达图预览)</summary>
 
-![PaperLens Chinese Research Observatory](./docs/assets/dashboard_zh.png)
+![PaperLens Chinese Research Observatory](https://raw.githubusercontent.com/YuanYuan613/paperlens/main/docs/assets/dashboard_zh.png)
 
-![PaperLens Chinese Multi-Dimension Radar Chart](./docs/assets/radar_zh.png)
+![PaperLens Chinese Multi-Dimension Radar Chart](https://raw.githubusercontent.com/YuanYuan613/paperlens/main/docs/assets/radar_zh.png)
 
 </details>
 
@@ -84,7 +84,7 @@ cd paperlens
 pip install -e .
 ```
 
-Try every scientific workflow immediately on the bundled 150-paper public demo corpus (`data/sample_db.sqlite`, 1.2 MB, metadata-only):
+Try every scientific workflow immediately on the bundled 150-paper public demo corpus (`data/sample_db.sqlite`, ~2.1 MB, metadata-only):
 
 ```bash
 # 1. Verify database integrity
@@ -152,9 +152,9 @@ paperlens/
 │   ├── METHODOLOGY.md              # Formal statistical estimators & validation ladder spec
 │   ├── USER_GUIDE_ZH.md            # Complete Chinese user guide & workflow handbook
 │   ├── CONTRIBUTING_PROFILES.md    # Guide to creating zero-code JSON discipline profiles
-│   └── ci_workflow_example.yml     # Ready-to-enable GitHub Actions CI template
+│   └── index.html                  # GitHub Pages interactive live demo landing page
 ├── data/
-│   ├── sample_db.sqlite            # 150-paper public metadata demo DB (~1.2 MB, zero copyrighted files)
+│   ├── sample_db.sqlite            # 150-paper public metadata demo DB (~2.1 MB, zero copyrighted files)
 │   └── gold_sample.jsonl           # 25-paper multi-domain gold-standard evaluation set
 ├── examples/
 │   ├── profiles/                   # Community discipline templates (biomedicine, economics, materials)
