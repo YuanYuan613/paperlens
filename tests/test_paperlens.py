@@ -12,7 +12,7 @@ from paperlens.analytics import compute_corpus_analytics, render_analytics_markd
 from paperlens.benchmark import benchmark_manuscript, render_benchmark_markdown
 from paperlens.cli import main as cli_main
 from paperlens.maintenance import build_sanitized_sample_db, run_doctor
-from paperlens.profiles import route_profile
+from paperlens.profiles import load_profile_overrides, route_profile
 from paperlens.retrieval import TfidfMatcher, search_papers
 from paperlens.schema import connect, ensure_schema, now_iso
 from paperlens.sections import parse_document
@@ -125,6 +125,18 @@ class PaperLensTestSuite(unittest.TestCase):
             route_profile("philosophy_risk_ethics", "Ethics", "Bioethics", "Consent", "").profile_id,
             "philosophy_ethics",
         )
+        # External JSON profile extension without touching source code
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "custom_profiles.json"
+            cfg.write_text(
+                json.dumps({"extend": {"safety_evacuation": {"domain_tags": ["custom_lab_tag"]}}}),
+                encoding="utf-8",
+            )
+            custom = load_profile_overrides(cfg)
+            self.assertEqual(
+                route_profile("custom_lab_tag", "", "", "Unrelated title", "", profiles=custom).profile_id,
+                "safety_evacuation",
+            )
 
     def test_section_parser_strips_references_and_isolates_methods(self) -> None:
         fake_fulltext = (
@@ -254,7 +266,9 @@ class PaperLensTestSuite(unittest.TestCase):
             cohens_kappa,
             g_index,
             h_index,
+            pielou_evenness,
             shannon_diversity,
+            shannon_entropy,
             two_proportion_z_test,
             weighted_ordinal_kappa,
             wilson_ci,
@@ -267,11 +281,17 @@ class PaperLensTestSuite(unittest.TestCase):
         self.assertGreater(hi, 75.0)
         self.assertEqual(h_index([10, 8, 5, 4, 3]), 4)
         self.assertEqual(g_index([10, 8, 5, 4, 3]), 5)
-        self.assertGreater(shannon_diversity([10, 10, 10]), 0.99)
+        self.assertGreater(pielou_evenness([10, 10, 10]), 0.99)
+        self.assertEqual(shannon_diversity([10, 10, 10]), pielou_evenness([10, 10, 10]))
+        self.assertAlmostEqual(shannon_entropy([10, 10, 10]), 1.099, places=3)
         ztest = two_proportion_z_test(40, 100, 10, 100)
         self.assertLess(ztest["p_value"], 0.001)
+        self.assertFalse(ztest["small_sample_warning"])
+        zsmall = two_proportion_z_test(2, 10, 1, 10)
+        self.assertTrue(zsmall["small_sample_warning"])
         self.assertEqual(cohens_kappa(["a", "b", "a"], ["a", "b", "a"]), 1.0)
         self.assertGreater(weighted_ordinal_kappa([0, 1, 2, 3, 4], [0, 1, 2, 3, 3]), 0.85)
+        self.assertGreater(weighted_ordinal_kappa([0, 1, 2, 3, 4], [0, 1, 2, 3, 3], weights="quadratic"), 0.90)
         cm = classification_metrics(["a", "b", "a"], ["a", "b", "b"])
         self.assertEqual(cm["n"], 3)
 

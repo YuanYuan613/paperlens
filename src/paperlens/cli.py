@@ -15,7 +15,7 @@ from .evaluate import evaluate_against_gold, render_evaluation_markdown
 from .exports import fetch_records_for_export, save_citation_export
 from .ingest import ingest_file, ingest_openalex
 from .maintenance import build_sanitized_sample_db, export_csv_json, run_doctor
-from .profiles import PROFILES
+from .profiles import PROFILES, register_profile_overrides
 from .retrieval import search_papers
 from .schema import connect, ensure_schema, now_iso
 
@@ -30,6 +30,8 @@ def _ensure_utf8_stdio() -> None:
 
 
 def cmd_analyze(args: argparse.Namespace) -> int:
+    if getattr(args, "profiles_config", None):
+        register_profile_overrides(args.profiles_config)
     db_path = Path(args.db)
     conn = connect(db_path, readonly=False)
     try:
@@ -312,7 +314,9 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_profiles(_args: argparse.Namespace) -> int:
+def cmd_profiles(args: argparse.Namespace) -> int:
+    if getattr(args, "profiles_config", None):
+        register_profile_overrides(args.profiles_config)
     for pid, prof in PROFILES.items():
         print(f"- {pid}: {prof.display_name}")
         print(f"  {prof.description}")
@@ -344,13 +348,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_in.set_defaults(func=cmd_ingest)
 
     # profiles
-    p_prof = sub.add_parser("profiles", help="List built-in multi-domain analysis profiles")
+    p_prof = sub.add_parser("profiles", help="List built-in (and optional custom JSON) multi-domain analysis profiles")
+    p_prof.add_argument("--profiles-config", default=None, help="Optional JSON file extending or adding custom profiles")
     p_prof.set_defaults(func=cmd_profiles)
 
     # analyze
     p_an = sub.add_parser("analyze", help="Run non-destructive multi-domain analysis & build FTS5 index")
     p_an.add_argument("--db", required=True, help="Path to SQLite database")
-    p_an.add_argument("--profile", choices=sorted(PROFILES), default=None, help="Force a specific profile")
+    p_an.add_argument("--profile", default=None, help="Force a specific profile ID")
+    p_an.add_argument("--profiles-config", default=None, help="Optional JSON file extending routing hints or adding custom profiles")
     p_an.add_argument("--domain", default=None, help="Only analyze a specific domain_tag or journal_group substring")
     p_an.add_argument("--limit", type=int, default=None, help="Analyze only top N papers (for quick testing)")
     p_an.add_argument("--no-fts", action="store_true", help="Skip rebuilding FTS5 search index")

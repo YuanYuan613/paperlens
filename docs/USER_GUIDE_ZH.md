@@ -1,4 +1,4 @@
-# PaperLens 中文完整使用指南（v0.3.1）
+# PaperLens 中文完整使用指南（v0.3.2）
 
 这份指南面向科研人员、研究生与高校竞赛团队，完整演示如何用 **PaperLens** 从零构建本地论文库、运行多学科方法学分析、生成**全中文离线交互式可视化看板**、导出 BibTeX / PRISMA 证据矩阵，并用真实已发表顶刊基线对自己的论文手稿做客观体检。
 
@@ -103,7 +103,7 @@ paperlens dashboard --db my_papers.sqlite --lang zh -o outputs/科研文献看�
 ```
 
 双击生成的 `.html` 文件，即可在浏览器中离线使用以下功能：
-1. **顶部 5 张核心 KPI 卡**：文献总数与年份跨度、全文覆盖率与置信度、库内 **h-index / g-index** 与被引中位数/IQR、全文开源代码率（附 **Wilson 95% 置信区间**）、标准化香农方法多样性 $H'$。
+1. **顶部 5 张核心 KPI 卡**：文献总数与年份跨度、全文覆盖率与置信度、库内 **h-index / g-index** 与被引中位数/IQR、全文开源代码率（附 **Wilson 95% 置信区间**）、**Pielou 均匀度 $J'$（附原始香农熵 $H'$）**。
 2. **4 张高清矢量 SVG 科研图表**：
    - 五大研究领域分布柱状图；
    - 历年发文量与开源代码演进双层趋势图；
@@ -179,5 +179,9 @@ paperlens evaluate --db my_papers.sqlite --gold my_gold.jsonl -o outputs/gold_ev
    PaperLens 采用**保守证据原则**：摘要通常不写具体网格收敛或完整局限，未在摘要中检出不代表原文没有。将本地纯文本接入后，全文置信度与召回率会显著提升。
 2. **如何安全分享自己的数据库给合作者或开源社区？**  
    永远不要直接共享含付费全文的数据库，用 `paperlens make-sample --source-db my_papers.sqlite --target-db share_sample.sqlite --per-profile 30` 一键生成脱敏公开题录样本库。
-3. **如何了解每个统计公式的精确定义？**  
-   请参阅 [`docs/METHODOLOGY.md`](./METHODOLOGY.md)（含 Wilson 95% 置信区间、双比例 $z$ 检验、h/g 指数、香农多样性 $H'$ 与有序加权 $\kappa_w$ 完整公式）。
+3. **支持中文全文检索吗？**  
+   SQLite FTS5 内置的 `porter unicode61` 分词器面向英文及空格分词语言，不对连续中文自动分词。如果你的本地库包含中文文献，建议保留英文标题/摘要用于 BM25 检索，或在后续扩展 trigram/中文分词方案。
+4. **如何接入自己课题组/实验室的自定义分类提示词，而不改动源码？**  
+   可以新建一个 JSON 文件（如 `my_profiles.json`），使用 `extend` 或 `profiles` 字段扩展任意学科路由词，然后运行 `paperlens analyze --db my_papers.sqlite --profiles-config my_profiles.json`。
+5. **如何了解每个统计公式的精确定义？**  
+   请参阅 [`docs/METHODOLOGY.md`](./METHODOLOGY.md)（含 Wilson 95% 置信区间、双比例 $z$ 检验与小样本预警、h/g 指数、原始香农熵 $H'$ 与 Pielou 均匀度 $J'$、线性/二次加权 $\kappa_w$ 完整公式）。

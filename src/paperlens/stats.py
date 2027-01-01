@@ -4,10 +4,10 @@ Provides publication-grade statistical uncertainty and comparative inference
 without requiring numpy or scipy:
   - Wilson score confidence intervals for binomial proportions
   - Two-proportion z-test (two-sided p-value via normal erf)
-  - Bibliometric indicators: h-index, g-index, median/IQR, Shannon diversity H'
+  - Bibliometric indicators: h-index, g-index, median/IQR, Shannon entropy H' & Pielou's evenness J'
   - Year- and profile-normalized citation impact (nCI, FWCI-like ratio)
   - Classification & ordinal agreement metrics: Precision/Recall/F1, Cohen's kappa,
-    linearly weighted kappa for ordinal validation tiers
+    linearly or quadratically weighted kappa for ordinal validation tiers
 """
 from __future__ import annotations
 
@@ -40,20 +40,25 @@ def wilson_ci(successes: int, total: int, confidence: float = 0.95) -> tuple[flo
     return round(p * 100.0, 1), round(lo * 100.0, 1), round(hi * 100.0, 1)
 
 
-def two_proportion_z_test(k1: int, n1: int, k2: int, n2: int) -> dict[str, float | None]:
-    """Two-sided pooled z-test comparing proportions k1/n1 vs k2/n2."""
+def two_proportion_z_test(k1: int, n1: int, k2: int, n2: int) -> dict[str, float | bool | None]:
+    """Two-sided pooled z-test comparing proportions k1/n1 vs k2/n2.
+
+    Flags ``small_sample_warning`` when n1 < 30, n2 < 30, or any expected cell count < 5.
+    """
     if n1 <= 0 or n2 <= 0:
-        return {"diff_pp": None, "z": None, "p_value": None}
+        return {"diff_pp": None, "z": None, "p_value": None, "small_sample_warning": True}
     p1 = k1 / n1
     p2 = k2 / n2
     diff_pp = round((p1 - p2) * 100.0, 2)
     p_pool = (k1 + k2) / (n1 + n2)
+    expected = [n1 * p_pool, n1 * (1.0 - p_pool), n2 * p_pool, n2 * (1.0 - p_pool)]
+    small_sample = (n1 < 30) or (n2 < 30) or any(e < 5.0 for e in expected)
     se = math.sqrt(max(p_pool * (1.0 - p_pool) * (1.0 / n1 + 1.0 / n2), 0.0))
     if se == 0.0:
-        return {"diff_pp": diff_pp, "z": 0.0, "p_value": 1.0}
+        return {"diff_pp": diff_pp, "z": 0.0, "p_value": 1.0, "small_sample_warning": small_sample}
     z = (p1 - p2) / se
     p_val = math.erfc(abs(z) / math.sqrt(2.0))
-    return {"diff_pp": diff_pp, "z": round(z, 3), "p_value": round(p_val, 4)}
+    return {"diff_pp": diff_pp, "z": round(z, 3), "p_value": round(p_val, 4), "small_sample_warning": small_sample}
 
 
 def h_index(citations: Sequence[int]) -> int:
@@ -106,8 +111,18 @@ def quantiles(values: Sequence[float]) -> dict[str, float]:
     }
 
 
-def shannon_diversity(counts: Iterable[int]) -> float:
-    """Normalized Shannon diversity index in [0, 1] (0 = monochrome, 1 = maximally diverse)."""
+def shannon_entropy(counts: Iterable[int]) -> float:
+    """Raw Shannon diversity / entropy index H' = -sum(p_i * ln(p_i)) (in nats)."""
+    vals = [c for c in counts if c > 0]
+    total = sum(vals)
+    if total <= 0 or len(vals) <= 1:
+        return 0.0
+    h = -sum((c / total) * math.log(c / total) for c in vals)
+    return round(h, 3)
+
+
+def pielou_evenness(counts: Iterable[int]) -> float:
+    """Pielou's evenness (normalized Shannon diversity) J' = H' / ln(K) in [0, 1]."""
     vals = [c for c in counts if c > 0]
     total = sum(vals)
     k = len(vals)
@@ -115,6 +130,11 @@ def shannon_diversity(counts: Iterable[int]) -> float:
         return 0.0
     h = -sum((c / total) * math.log(c / total) for c in vals)
     return round(h / math.log(k), 3)
+
+
+def shannon_diversity(counts: Iterable[int]) -> float:
+    """Backwards-compatible alias for Pielou's evenness / normalized Shannon diversity J' in [0, 1]."""
+    return pielou_evenness(counts)
 
 
 def cohens_kappa(y_true: Sequence[str | int], y_pred: Sequence[str | int]) -> float:
@@ -134,19 +154,29 @@ def cohens_kappa(y_true: Sequence[str | int], y_pred: Sequence[str | int]) -> fl
 
 
 def weighted_ordinal_kappa(
-    y_true: Sequence[int], y_pred: Sequence[int], *, max_level: int = 4
+    y_true: Sequence[int],
+    y_pred: Sequence[int],
+    *,
+    max_level: int = 4,
+    weights: str = "linear",
 ) -> float:
-    """Linearly weighted Cohen's kappa for ordinal scales (e.g., validation tiers 0..4)."""
+    """Weighted Cohen's kappa for ordinal scales (e.g., validation tiers 0..4).
+
+    Args:
+        weights: ``"linear"`` (|i-j|/K) or ``"quadratic"`` ((i-j)^2/K^2).
+    """
     n = len(y_true)
     if n == 0 or n != len(y_pred):
         return 0.0
-    obs_err = sum(abs(int(a) - int(b)) / max_level for a, b in zip(y_true, y_pred)) / n
+    power = 2 if weights == "quadratic" else 1
+    denom = float(max_level ** power)
+    obs_err = sum((abs(int(a) - int(b)) ** power) / denom for a, b in zip(y_true, y_pred)) / n
     c_true = Counter(int(a) for a in y_true)
     c_pred = Counter(int(b) for b in y_pred)
     exp_err = 0.0
     for i, ci in c_true.items():
         for j, cj in c_pred.items():
-            exp_err += (ci / n) * (cj / n) * (abs(i - j) / max_level)
+            exp_err += (ci / n) * (cj / n) * ((abs(i - j) ** power) / denom)
     if exp_err < 1e-12:
         return 1.0 if obs_err < 1e-12 else 0.0
     return round(1.0 - obs_err / exp_err, 4)

@@ -13,7 +13,7 @@ from typing import Any
 
 from .profiles import PROFILES
 from .schema import has_table, now_iso
-from .stats import g_index, h_index, quantiles, shannon_diversity, two_proportion_z_test, wilson_ci
+from .stats import g_index, h_index, pielou_evenness, quantiles, shannon_entropy, two_proportion_z_test, wilson_ci
 
 
 def _load_joined_rows(conn: sqlite3.Connection) -> tuple[list[dict[str, Any]], str]:
@@ -113,7 +113,9 @@ def summarize_subset(items: list[dict[str, Any]]) -> dict[str, Any]:
         "citation_quantiles": quantiles(cites),
         "h_index": h_index(cites),
         "g_index": g_index(cites),
-        "method_diversity_shannon": shannon_diversity(methods.values()),
+        "method_entropy_shannon_h": shannon_entropy(methods.values()),
+        "method_evenness_pielou_j": pielou_evenness(methods.values()),
+        "method_diversity_shannon": pielou_evenness(methods.values()),
         "avg_confidence": avg_conf,
         "validation_tier_dist": dict(sorted(tiers.items())),
         "validation_le2_pct": le2_pct,
@@ -269,7 +271,7 @@ def render_analytics_markdown(report: dict[str, Any]) -> str:
         f"- **Generated at**: `{report['generated_at']}`",
         f"- **Source layer**: `{report['source_table']}`",
         f"- **Total papers**: **{ov['n_total']:,}** | **Full-text analyzed**: **{ov['n_fulltext']:,}** ({ov.get('fulltext_pct', 0)}%)",
-        f"- **Year span**: {ov.get('year_min') or '-'}–{ov.get('year_max') or '-'} | **h-index / g-index**: **{ov.get('h_index', 0)} / {ov.get('g_index', 0)}** | **Median citations (IQR)**: {ov.get('citation_quantiles', {}).get('median', 0)} ({ov.get('citation_quantiles', {}).get('iqr', 0)}) | **Method Diversity H'**: {ov.get('method_diversity_shannon', 0)}",
+        f"- **Year span**: {ov.get('year_min') or '-'}–{ov.get('year_max') or '-'} | **h-index / g-index**: **{ov.get('h_index', 0)} / {ov.get('g_index', 0)}** | **Median citations (IQR)**: {ov.get('citation_quantiles', {}).get('median', 0)} ({ov.get('citation_quantiles', {}).get('iqr', 0)}) | **Method Entropy H' / Evenness J'**: {ov.get('method_entropy_shannon_h', 0)} / {ov.get('method_evenness_pielou_j', ov.get('method_diversity_shannon', 0))}",
         "",
         "---",
         "",

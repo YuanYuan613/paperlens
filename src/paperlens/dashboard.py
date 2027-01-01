@@ -2,7 +2,7 @@
 
 Exports a self-contained single HTML file with:
   - Full English (`lang="en"`) and Chinese (`lang="zh"`) interface localization
-  - KPI cards (papers, full-text coverage, h-index/g-index, open-code rate w/ 95% Wilson CI, Shannon H')
+  - KPI cards (papers, full-text coverage, h-index/g-index, open-code rate w/ 95% Wilson CI, Pielou's J' & Shannon H')
   - 4 inline SVG scientific charts:
       1. Domain Profile Distribution
       2. Publication & Open-Code Trajectory
@@ -48,8 +48,8 @@ I18N: dict[str, dict[str, str]] = {
         "kpi_code_na": "N/A",
         "kpi_code_na_sub": "Metadata-only corpus",
         "kpi_ci": "95% CI [{lo}–{hi}%]",
-        "kpi_div": "Method Diversity (H')",
-        "kpi_div_sub": "Normalized Shannon index [0–1]",
+        "kpi_div": "Method Evenness (J')",
+        "kpi_div_sub": "Pielou's J' [0–1] · Shannon H' = {h}",
         "chart_domains": "Domain Profile Distribution",
         "chart_years": "Publication & Open-Code Trajectory",
         "legend_all": "All papers",
@@ -99,8 +99,8 @@ I18N: dict[str, dict[str, str]] = {
         "kpi_code_na": "暂无全文",
         "kpi_code_na_sub": "当前为纯公开题录库",
         "kpi_ci": "Wilson 95% 置信区间 [{lo}–{hi}%]",
-        "kpi_div": "方法学多样性 (H')",
-        "kpi_div_sub": "标准化香农多样性指数 [0–1]",
+        "kpi_div": "方法均匀度 (Pielou J')",
+        "kpi_div_sub": "归一化多样性 J' [0–1] · 香农熵 H' = {h}",
         "chart_domains": "五大研究领域分布",
         "chart_years": "历年发文量与开源代码演进趋势",
         "legend_all": "全部文献",
@@ -444,7 +444,7 @@ def build_dashboard_html(
     <div class="kpi"><div class="lbl">{loc['kpi_ft']}</div><div class="val">{ov['n_fulltext']:,}<span class="sub">{loc['kpi_ft_sub'].format(pct=ov.get('fulltext_pct', 0), conf=ov.get('avg_confidence', 0))}</span></div></div>
     <div class="kpi"><div class="lbl">{loc['kpi_impact']}</div><div class="val">h={ov.get('h_index', 0)} / g={ov.get('g_index', 0)}<span class="sub">{loc['kpi_impact_sub'].format(med=ov.get('citation_quantiles', {}).get('median', 0), iqr=ov.get('citation_quantiles', {}).get('iqr', 0))}</span></div></div>
     <div class="kpi"><div class="lbl">{loc['kpi_code']}</div><div class="val">{code_kpi}</div></div>
-    <div class="kpi"><div class="lbl">{loc['kpi_div']}</div><div class="val">{ov.get('method_diversity_shannon', 0)}<span class="sub">{loc['kpi_div_sub']}</span></div></div>
+    <div class="kpi"><div class="lbl">{loc['kpi_div']}</div><div class="val">{ov.get('method_evenness_pielou_j', ov.get('method_diversity_shannon', 0))}<span class="sub">{loc['kpi_div_sub'].format(h=ov.get('method_entropy_shannon_h', 0))}</span></div></div>
   </section>
 
   <section class="grid2">

@@ -34,18 +34,18 @@ Most literature tools stop at PDF storage or send unpublished drafts to external
 - **Pluggable multi-domain ladders**: Separate domain-specific validation tiers (`L0–L4`) across 5 disciplines (`safety_evacuation`, `ai_cs_systems`, `math_stat_numerical`, `philosophy_ethics`, `interdisciplinary_science`) so *SIAM*, *NeurIPS*, *Safety Science*, and *Bioethics* papers are never forced into one rubric.
 - **Section-aware, traceable extraction**: Truncates `References`, isolates `Methods / Results / Limitations / Availability`, and attaches verifiable evidence snippets and confidence scores to every label.
 - **Non-destructive provenance (`manual > auto`)**: Never mutates legacy/curated tables; supports CLI `manual_overrides` and full run audit trails (`analysis_runs`).
-- **Publication-grade scientific workflow**: Built-in **h-index / g-index**, **Shannon method diversity ($H'$)**, **two-proportion $z$-test** trend significance, **Cohen's $\kappa$ / weighted ordinal $\kappa_w$** gold-standard evaluation harness, **BibTeX / RIS / PRISMA Evidence Matrix** exporters, and a **zero-CDN offline HTML Research Observatory**.
+- **Publication-grade scientific workflow**: Built-in **h-index / g-index**, **Shannon entropy ($H'$) & Pielou's evenness ($J'$)**, **two-proportion $z$-test** trend significance (with small-sample guardrails), **Cohen's $\kappa$ / weighted ordinal $\kappa_w$** gold-standard evaluation harness, **BibTeX / RIS / PRISMA Evidence Matrix** exporters, and a **zero-CDN bilingual offline HTML Research Observatory**.
 
 ---
 
-## Feature Overview (v0.3.1)
+## Feature Overview (v0.3.2)
 
 | Command | Scientific Capability |
 |---|---|
 | `paperlens ingest` | Zero-dependency **OpenAlex API** & local **BibTeX / CSV / JSON / JSONL** deduplicating corpus builder (`--analyze` ready) |
-| `paperlens analyze` | Non-destructive section-aware multi-domain distillation (Nature/IMRaD-aware) + SQLite FTS5 Porter-stemmed index |
+| `paperlens analyze` | Non-destructive section-aware multi-domain distillation (IMRaD & Nature-aware, optional `--profiles-config custom.json`) + SQLite FTS5 index |
 | `paperlens search` | Weighted SQLite FTS5 **BM25** search + faceted filtering (profile, venue, year, tier, fulltext, open-code) |
-| `paperlens report` | Cross-domain analytics with **Wilson 95% CI**, **h/g-index**, **median/IQR**, **Shannon $H'$**, and **two-proportion $z$-test** shifts |
+| `paperlens report` | Cross-domain analytics with **Wilson 95% CI**, **h/g-index**, **median/IQR**, **Shannon $H'$ / Pielou's $J'$**, and **two-proportion $z$-test** shifts |
 | `paperlens benchmark` | Pure-Python **TF-IDF cosine** comparator matching + venue tolerance baselines + pre-submission desk checks |
 | `paperlens cite` | Export filtered subsets directly to **BibTeX (`.bib`)**, **RIS (`.ris`)**, **CSV**, or **PRISMA Evidence Synthesis Matrix (`.md`)** |
 | `paperlens evaluate` | Gold-standard validation harness computing **Accuracy, Macro-F1, Cohen's $\kappa$, Linearly Weighted Ordinal $\kappa_w$, MAE** & error audit |
@@ -105,7 +105,7 @@ Running `paperlens evaluate --db data/sample_db.sqlite --gold data/gold_sample.j
 | Validation Tier (`L0–L4`, abstract-only) | 25 | Exact = **0.760** | Within-$\pm 1$ = **0.800** | Weighted $\kappa_w = \mathbf{0.651}$ (MAE = 0.56) |
 | Primary Method Classification | 9 | Exact = **0.889** | Tag-Recall = **1.000** | — |
 
-*(Note: Abstract-only validation tier extraction is intentionally conservative; full-text analysis raises evidence recall and confidence.)*
+*(Scope & boundary notes: (1) `data/gold_sample.jsonl` ($n=25$, 5 papers per profile) is a small regression/demo benchmark and does not represent population-level generalization accuracy across disciplines; abstract-only validation extraction is intentionally conservative. (2) SQLite FTS5 uses the `porter unicode61` tokenizer optimized for English/space-delimited text and does not automatically segment CJK characters — for Chinese corpora, include English titles/abstracts or plan a trigram tokenizer.)*
 
 ---
 
@@ -157,7 +157,7 @@ If PaperLens assists your literature synthesis, bibliometric study, or manuscrip
 @software{yuan2027paperlens,
   author = {Yuan},
   title = {{PaperLens}: Zero-Dependency Multi-Domain Academic Paper Analyzer and Empirical Venue Benchmarker},
-  version = {0.3.1},
+  version = {0.3.2},
   year = {2027},
   url = {https://github.com/YuanYuan613/paperlens}
 }

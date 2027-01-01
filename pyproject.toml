@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "paperlens"
-version = "0.3.1"
+version = "0.3.2"
 description = "Zero-dependency local academic paper analysis, multi-domain methodological distillation, hybrid FTS5+TF-IDF retrieval, and empirical journal benchmarking toolkit."
 readme = "README.md"
 license = { text = "MIT" }
@@ -32,7 +32,6 @@ Issues = "https://github.com/YuanYuan613/paperlens/issues"
 
 [project.optional-dependencies]
 pdf = ["pypdf>=4.0"]
-dev = ["pytest>=8.0"]
 
 [project.scripts]
 paperlens = "paperlens.cli:main"

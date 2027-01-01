@@ -1,6 +1,6 @@
 # PaperLens Scientific Methodology & Statistical Specification
 
-This document formalizes the analytical architecture, statistical estimators, and evaluation protocol implemented in **PaperLens v0.3.0**, following reproducible research software standards.
+This document formalizes the analytical architecture, statistical estimators, and evaluation protocol implemented in **PaperLens v0.3.2**, following reproducible research software standards.
 
 ---
 
@@ -54,22 +54,24 @@ For any empirical venue baseline proportion $\hat{p} = k/n$ (e.g., open-code rat
 $$\text{CI}_{95\%} = \frac{\hat{p} + \frac{z^2}{2n} \pm z\sqrt{\frac{\hat{p}(1-\hat{p})}{n} + \frac{z^2}{4n^2}}}{1 + \frac{z^2}{n}}, \quad z = 1.96$$
 
 ### 4.2 Temporal Shift Significance (Two-Proportion $z$-Test)
-Emerging vs. declining methodologies between `2019–2022` ($k_1/n_1$) and `2023–2026` ($k_2/n_2$) are tested via a two-sided pooled $z$-test with exact complementary error function $p = \operatorname{erfc}(|z|/\sqrt{2})$.
+Emerging vs. declining methodologies between `2019–2022` ($k_1/n_1$) and `2023–2026` ($k_2/n_2$) are tested via a two-sided pooled $z$-test with exact complementary error function $p = \operatorname{erfc}(|z|/\sqrt{2})$. When $n_1 < 30$, $n_2 < 30$, or any expected cell frequency $< 5$, the estimator explicitly sets `small_sample_warning = True`.
 
 ### 4.3 Bibliometric & Diversity Indicators
 - **h-index & g-index**: Computed per domain profile and per journal venue.
 - **Citation Quantiles**: Median and Interquartile Range (IQR) to resist extreme citation outliers.
-- **Normalized Shannon Diversity ($H'$)**: Measures methodological diversity within a venue or domain on $[0, 1]$:
-  $$H' = -\frac{1}{\ln K}\sum_{i=1}^K p_i \ln p_i$$
+- **Shannon Entropy ($H'$) & Pielou's Evenness ($J'$)**: PaperLens reports both raw Shannon entropy $H'$ (in nats) and **Pielou's evenness** $J' \in [0, 1]$ (normalized Shannon diversity over the $K$ observed non-zero method families):
+  $$H' = -\sum_{i=1}^K p_i \ln p_i, \qquad J' = \frac{H'}{\ln K}$$
 
 ### 4.4 Gold-Standard Evaluation & Inter-Rater Agreement (`evaluate.py`)
 Against any human-annotated JSONL/CSV gold set, PaperLens computes:
 - **Nominal tasks** (profile routing, code-repo detection): Accuracy, Precision, Recall, Macro-F1, and unweighted **Cohen's $\kappa$**.
-- **Ordinal validation tiers (L0–L4)**: Exact accuracy, within-$\pm 1$ accuracy, Mean Absolute Error (MAE), and **linearly weighted ordinal Cohen's $\kappa_w$** with distance weight $w_{ij} = |i - j| / 4$.
+- **Ordinal validation tiers (L0–L4)**: Exact accuracy, within-$\pm 1$ accuracy, Mean Absolute Error (MAE), and **weighted ordinal Cohen's $\kappa_w$** supporting both linear ($w_{ij} = |i - j| / 4$, default in CLI reports) and quadratic ($w_{ij} = (i - j)^2 / 16$) disagreement weights.
+- **Sample-size boundary note**: The bundled `data/gold_sample.jsonl` ($n=25$, 5 papers per profile) is provided for functional regression testing and reproducibility demonstrations; it is not intended as a population-level generalization benchmark across all disciplines.
 
 ---
 
 ## 5. Hybrid Retrieval Architecture (`retrieval.py`)
 
-1. **SQLite FTS5 + BM25**: Indexed across `title` (weight `6.0`), `abstract` (`2.5`), `method_tags` (`2.0`), `journal` / `subtopic_tag` / `core_contribution` (`1.5`), and `journal_group` / `domain_tag` (`1.2`) with Porter stemming and Unicode61 tokenization.
+1. **SQLite FTS5 + BM25**: Indexed across `title` (weight `6.0`), `abstract` (`2.5`), `method_tags` (`2.0`), `journal` / `subtopic_tag` / `core_contribution` (`1.5`), and `journal_group` / `domain_tag` (`1.2`) with Porter stemming and Unicode61 tokenization.  
+   *(Language scope note: SQLite's `porter unicode61` tokenizer is designed for English and space-delimited languages and does not perform automatic CJK word segmentation. For Chinese-language corpora, include English titles/abstracts or plan a trigram/custom tokenizer extension.)*
 2. **Pure-Python TF-IDF Cosine Similarity**: Used for manuscript-to-corpus comparator retrieval with log-dampened term frequency $(1 + \ln \text{tf})$ and smoothed IDF $\ln\left(\frac{N+1}{\text{df}+1}\right) + 1$.

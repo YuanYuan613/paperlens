@@ -1,9 +1,9 @@
 # PaperLens Multi-Domain Corpus Analytics Report
 
-- **Generated at**: `2027-01-01T13:05:30Z`
+- **Generated at**: `2027-01-01T13:29:07Z`
 - **Source layer**: `paper_analyses`
 - **Total papers**: **150** | **Full-text analyzed**: **0** (0.0%)
-- **Year span**: 2018–2026 | **h-index / g-index**: **97 / 150** | **Median citations (IQR)**: 153.5 (527.0) | **Method Diversity H'**: 0.95
+- **Year span**: 2018–2026 | **h-index / g-index**: **97 / 150** | **Median citations (IQR)**: 153.5 (527.0) | **Method Entropy H' / Evenness J'**: 3.322 / 0.95
 
 ---
 

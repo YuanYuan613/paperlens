@@ -15,8 +15,11 @@ Each profile defines:
 """
 from __future__ import annotations
 
+import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -80,7 +83,6 @@ SAFETY_EVACUATION_PROFILE = DomainProfile(
         "hospital_ops",
         "assisted_evacuation",
         "crowd_simulation",
-        "evacuation_advisor_zeng",
         "evacuation_wheelchair_empirical",
         "broad_safety_and_nature",
         "classic_safety_theory",
@@ -89,9 +91,9 @@ SAFETY_EVACUATION_PROFILE = DomainProfile(
         "safety science",
         "hospital ops",
         "wheelchair",
-        "guang zeng",
-        "人群运动与疏散仿真",
-        "医院",
+        "fire safety",
+        "crowd dynamics",
+        "evacuation",
     ),
     keyword_hints=(
         "evacuation", "egress", "pedestrian", "crowd dynamics", "fire safety",
@@ -163,12 +165,13 @@ AI_CS_SYSTEMS_PROFILE = DomainProfile(
         "inference_sci_computing",
     ),
     journal_group_hints=(
-        "计算机与仿真",
         "foundation",
         "agent",
         "systems",
         "software",
         "robotics",
+        "machine learning",
+        "artificial intelligence",
     ),
     keyword_hints=(
         "large language model", "llm", "transformer", "reinforcement learning", "multi-agent",
@@ -232,16 +235,15 @@ MATH_STAT_NUMERICAL_PROFILE = DomainProfile(
         "numerical_analysis",
         "mathematical_modeling",
         "operations_decision",
-        "ieee_control_mas_its",
-        "mcm_icm_o_award",
+        "control_mas_its",
     ),
     journal_group_hints=(
         "statistical modeling",
         "numerical analysis",
-        "ieee control",
-        "运筹与决策",
-        "数模与科学计算",
-        "mcm",
+        "control",
+        "operations research",
+        "scientific computing",
+        "optimization",
     ),
     keyword_hints=(
         "estimator", "asymptotic", "bayesian", "finite element", "finite difference", "runge-kutta",
@@ -308,7 +310,8 @@ PHILOSOPHY_ETHICS_PROFILE = DomainProfile(
     journal_group_hints=(
         "philosophy",
         "ethics",
-        "公共选择与行为",
+        "bioethics",
+        "science policy",
     ),
     keyword_hints=(
         "ethics", "moral", "consent", "justice", "epistemology", "precautionary", "risk imposition",
@@ -372,7 +375,7 @@ INTERDISCIPLINARY_SCIENCE_PROFILE = DomainProfile(
         "research_articles",
     ),
     journal_group_hints=(
-        "跨学科",
+        "interdisciplinary",
         "nature",
         "science",
         "pnas",
@@ -435,14 +438,78 @@ PROFILES: dict[str, DomainProfile] = {
 }
 
 
+def load_profile_overrides(config_path: str | Path) -> dict[str, DomainProfile]:
+    """Load optional external JSON config to extend routing hints or add custom profiles.
+
+    Example JSON:
+    {
+      "extend": {
+        "safety_evacuation": {
+          "domain_tags": ["my_lab_evac"],
+          "journal_group_hints": ["my custom group"],
+          "keyword_hints": ["corridor care"]
+        }
+      }
+    }
+    """
+    raw = json.loads(Path(config_path).read_text(encoding="utf-8"))
+    active: dict[str, DomainProfile] = dict(PROFILES)
+
+    for pid, patch in (raw.get("extend") or {}).items():
+        if pid not in active or not isinstance(patch, dict):
+            continue
+        base = active[pid]
+        active[pid] = replace(
+            base,
+            domain_tags=tuple(dict.fromkeys(base.domain_tags + tuple(str(x).lower() for x in patch.get("domain_tags", [])))),
+            journal_group_hints=tuple(dict.fromkeys(base.journal_group_hints + tuple(str(x).lower() for x in patch.get("journal_group_hints", [])))),
+            keyword_hints=tuple(dict.fromkeys(base.keyword_hints + tuple(str(x).lower() for x in patch.get("keyword_hints", [])))),
+        )
+
+    for item in (raw.get("profiles") or []):
+        if not isinstance(item, dict) or not item.get("profile_id"):
+            continue
+        pid = str(item["profile_id"])
+        active[pid] = DomainProfile(
+            profile_id=pid,
+            display_name=str(item.get("display_name") or pid),
+            description=str(item.get("description") or ""),
+            domain_tags=tuple(str(x).lower() for x in item.get("domain_tags", [])),
+            journal_group_hints=tuple(str(x).lower() for x in item.get("journal_group_hints", [])),
+            keyword_hints=tuple(str(x).lower() for x in item.get("keyword_hints", [])),
+            method_rules=tuple(Rule(r["label"], r["pattern"], float(r.get("weight", 1.2)), str(r.get("scope", "method"))) for r in item.get("method_rules", [])),
+            validation_ladder=tuple(ValidationTierRule(int(v["tier"]), v["label"], v["pattern"], str(v.get("scope", "method"))) for v in item.get("validation_ladder", [])),
+            outcome_rules=tuple(Rule(r["label"], r["pattern"], float(r.get("weight", 1.2)), str(r.get("scope", "body"))) for r in item.get("outcome_rules", [])),
+            theory_rules=tuple(Rule(r["label"], r["pattern"], float(r.get("weight", 1.2)), str(r.get("scope", "body"))) for r in item.get("theory_rules", [])),
+            design_rules=tuple(Rule(r["label"], r["pattern"], float(r.get("weight", 1.2)), str(r.get("scope", "method"))) for r in item.get("design_rules", [])),
+            rigor_rules=tuple(Rule(r["label"], r["pattern"], float(r.get("weight", 1.2)), str(r.get("scope", "body"))) for r in item.get("rigor_rules", [])),
+            limitation_rules=COMMON_LIMITATION_RULES + tuple(Rule(r["label"], r["pattern"], float(r.get("weight", 1.0)), "limitations") for r in item.get("limitation_rules", [])),
+            default_method=str(item.get("default_method") or "Analytical / Empirical Study"),
+            default_outcome=str(item.get("default_outcome") or "Domain Metric"),
+            default_validation_label=str(item.get("default_validation_label") or "L0: Conceptual / Unspecified"),
+        )
+    return active
+
+
+def register_profile_overrides(config_path: str | Path) -> dict[str, DomainProfile]:
+    """Load an external JSON profile config and update the active PROFILES registry."""
+    updated = load_profile_overrides(config_path)
+    PROFILES.clear()
+    PROFILES.update(updated)
+    return PROFILES
+
+
 def route_profile(
     domain_tag: str | None,
     journal_group: str | None,
     journal: str | None,
     title: str | None,
     abstract: str | None,
+    *,
+    profiles: dict[str, DomainProfile] | None = None,
 ) -> DomainProfile:
     """Deterministically route a paper to the most appropriate domain profile."""
+    active_profiles = profiles or PROFILES
     dt = (domain_tag or "").strip().lower()
     jg = (journal_group or "").strip().lower()
     jn = (journal or "").strip().lower()
@@ -452,7 +519,7 @@ def route_profile(
     # by content keywords first.
     catch_all_tags = {"broad_safety_and_nature", "research_articles"}
     if dt and dt not in catch_all_tags:
-        for prof in PROFILES.values():
+        for prof in active_profiles.values():
             if dt in prof.domain_tags:
                 return prof
 
@@ -461,7 +528,7 @@ def route_profile(
     if dt in catch_all_tags or not dt:
         best_prof = None
         best_score = 0
-        for prof in PROFILES.values():
+        for prof in active_profiles.values():
             score = sum(1 for kw in prof.keyword_hints if kw in blob)
             if score > best_score:
                 best_score = score
@@ -471,14 +538,14 @@ def route_profile(
 
     # 3. Journal group / journal substring match
     meta = f"{jg} {jn}"
-    for prof in PROFILES.values():
+    for prof in active_profiles.values():
         if any(h in meta for h in prof.journal_group_hints):
             return prof
 
     # 4. Fallback keyword scoring
-    best_prof = INTERDISCIPLINARY_SCIENCE_PROFILE
+    best_prof = active_profiles.get("interdisciplinary_science", INTERDISCIPLINARY_SCIENCE_PROFILE)
     best_score = 0
-    for prof in PROFILES.values():
+    for prof in active_profiles.values():
         score = sum(1 for kw in prof.keyword_hints if kw in blob)
         if score > best_score:
             best_score = score
