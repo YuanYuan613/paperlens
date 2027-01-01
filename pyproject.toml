@@ -12,11 +12,6 @@ requires-python = ">=3.10"
 authors = [
     { name = "Yuan" }
 ]
-
-[project.urls]
-Homepage = "https://github.com/YuanYuan613/paperlens"
-Repository = "https://github.com/YuanYuan613/paperlens"
-Issues = "https://github.com/YuanYuan613/paperlens/issues"
 keywords = ["academic-papers", "sqlite", "fts5", "bibliometrics", "literature-review", "benchmarking", "research-tools"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -29,6 +24,11 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Information Analysis",
 ]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/YuanYuan613/paperlens"
+Repository = "https://github.com/YuanYuan613/paperlens"
+Issues = "https://github.com/YuanYuan613/paperlens/issues"
 
 [project.optional-dependencies]
 pdf = ["pypdf>=4.0"]
