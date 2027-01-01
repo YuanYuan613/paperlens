@@ -1,6 +1,7 @@
 # PaperLens
 
 [![CI](https://github.com/YuanYuan613/paperlens/actions/workflows/ci.yml/badge.svg)](https://github.com/YuanYuan613/paperlens/actions/workflows/ci.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25868626.svg)](https://doi.org/10.5281/zenodo.25868626)
 [![PyPI version](https://img.shields.io/pypi/v/paperlens.svg)](https://pypi.org/project/paperlens/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![Dependencies: Zero](https://img.shields.io/badge/dependencies-zero%20stdlib%20only-brightgreen.svg)](#quick-start-zero-dependencies-python-310)
@@ -194,6 +195,7 @@ If PaperLens assists your literature synthesis, bibliometric study, or manuscrip
   title = {{PaperLens}: Zero-Dependency Multi-Domain Academic Paper Analyzer and Empirical Venue Benchmarker},
   version = {0.5.0},
   year = {2027},
+  doi = {10.5281/zenodo.25868626},
   url = {https://github.com/YuanYuan613/paperlens}
 }
 ```
